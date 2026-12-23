@@ -1,0 +1,48 @@
+import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+
+const bool = z
+  .string()
+  .optional()
+  .transform((v) => (v === undefined ? undefined : ['1', 'true', 'yes'].includes(v.toLowerCase())));
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(0).max(65535).default(8080), // 0 = random (tests)
+  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  REDIS_URL: z.string().optional().transform((v) => (v ? v : undefined)),
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  ADMIN_EMAIL: z.string().email().optional(),
+  ADMIN_PASSWORD: z.string().min(8).optional(),
+  SIM_AUTOSTART: bool.default('true'),
+  // The brief requires at least one ball every 3 s.
+  SIM_INTERVAL_MS: z.coerce.number().int().min(200).max(3000).default(2500),
+  SIM_OVERS: z.coerce.number().int().min(1).max(20).default(5),
+  GROQ_API_KEY: z.string().optional(),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
+  // Separate model (and so a separate provider rate limit) for chat moderation.
+  GROQ_MODERATION_MODEL: z.string().default('openai/gpt-oss-safeguard-20b'),
+  OPENROUTER_API_KEY: z.string().optional(),
+  OPENROUTER_MODEL: z.string().default('meta-llama/llama-3.1-8b-instruct'),
+  // Budgets so a forever-running simulator can't exhaust a provider quota.
+  LLM_RPM: z.coerce.number().int().positive().default(28),
+  LLM_DAILY_CAP: z.coerce.number().int().positive().default(10000),
+  INSTANCE_ID: z.string().optional(),
+});
+
+export type Config = z.infer<typeof schema> & { INSTANCE_ID: string; corsOrigins: string[] };
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n  ');
+    throw new Error(`Invalid configuration:\n  ${msg}`);
+  }
+  const c = parsed.data;
+  return {
+    ...c,
+    INSTANCE_ID: c.INSTANCE_ID || process.env.FLY_MACHINE_ID || `local-${randomUUID().slice(0, 8)}`,
+    corsOrigins: c.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean),
+  };
+}
