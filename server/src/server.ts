@@ -1,0 +1,103 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Config } from './config.js';
+import { createPool, migrate, type Db } from './db/pool.js';
+import { seed, DEMO_MATCH_ID } from './db/seed.js';
+import { createStore, type Store } from './infra/store.js';
+import { createLlm, type Llm } from './ai/llm.js';
+import { authMiddleware } from './auth/auth.js';
+import { PredictionService } from './predictions/service.js';
+import { ChatService } from './chat/service.js';
+import { Simulator } from './sim/simulator.js';
+import { LiveOrchestrator } from './live/orchestrator.js';
+import { Hub } from './ws/hub.js';
+import { createApp } from './app.js';
+import type { Rng } from './sim/engine.js';
+
+export interface StartOptions {
+  db?: Db;
+  store?: Store;
+  llm?: Llm;
+  rng?: Rng;
+  quiet?: boolean;
+}
+
+export interface RunningServer {
+  url: string;
+  port: number;
+  db: Db;
+  store: Store;
+  hub: Hub;
+  simulator: Simulator;
+  orchestrator: LiveOrchestrator;
+  predictions: PredictionService;
+  close(): Promise<void>;
+}
+
+export async function startServer(config: Config, opts: StartOptions = {}): Promise<RunningServer> {
+  const log = (m: string) => (opts.quiet ? undefined : console.log(m));
+  const db = opts.db ?? createPool(config.DATABASE_URL);
+  await migrate(db);
+  await seed(db, { oversPerInnings: config.SIM_OVERS, adminEmail: config.ADMIN_EMAIL, adminPassword: config.ADMIN_PASSWORD, log: (m) => log(`[seed] ${m}`) });
+
+  const store = opts.store ?? createStore(config.REDIS_URL);
+  const llm = opts.llm ?? createLlm(config, store);
+  const predictions = new PredictionService(db);
+  const chat = new ChatService(db, store, llm);
+  const orchestrator = new LiveOrchestrator(db, store, llm, predictions, config.SIM_OVERS, (m) => log(`[live] ${m}`));
+
+  const simulator = new Simulator({
+    db,
+    store,
+    matchId: DEMO_MATCH_ID,
+    instanceId: config.INSTANCE_ID,
+    intervalMs: config.SIM_INTERVAL_MS,
+    autostart: config.SIM_AUTOSTART ?? true,
+    rng: opts.rng,
+    onCommitted: (ball, events) => orchestrator.onBall(ball, events),
+    onReset: (oldCycle) => orchestrator.onReset(DEMO_MATCH_ID, oldCycle),
+    log: (m) => log(`[sim ${config.INSTANCE_ID}] ${m}`),
+  });
+
+  const server = http.createServer();
+  const hub = new Hub(db, store, config.INSTANCE_ID, (m) => log(`[ws] ${m}`));
+  const app = createApp({
+    config, db, store, llm,
+    auth: authMiddleware(db, config.JWT_SECRET),
+    predictions, chat,
+    simulator: { matchId: DEMO_MATCH_ID, sim: simulator },
+    stats: () => ({ connections: hub.connectionCount }),
+  });
+  server.on('request', app);
+  hub.attach(server);
+  // Keep-alive longer than typical proxy idle timeouts to avoid 502s.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
+  await new Promise<void>((resolve) => server.listen(config.PORT, resolve));
+  const port = (server.address() as AddressInfo).port;
+  await simulator.start();
+  log(`[server] ${config.INSTANCE_ID} listening on :${port} (store=${store.kind}, llm=${llm.enabled ? 'on' : 'templates'})`);
+
+  let closed = false;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    port,
+    db,
+    store,
+    hub,
+    simulator,
+    orchestrator,
+    predictions,
+    async close() {
+      if (closed) return;
+      closed = true;
+      await simulator.stop();
+      await hub.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      server.closeAllConnections?.();
+      if (!opts.store) await store.close();
+      if (!opts.db) await db.end();
+    },
+  };
+}
