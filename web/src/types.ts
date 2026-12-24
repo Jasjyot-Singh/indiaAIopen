@@ -1,0 +1,165 @@
+// Wire types: mirror server/src (BallMessage, ScoreSnapshot, ...). Kept by hand: the API is small and stable.
+
+export interface Score {
+  cycle: number;
+  innings: 1 | 2;
+  battingTeam: string;
+  bowlingTeam: string;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  overs: string;
+  runRate: number;
+  target: number | null;
+  runsNeeded: number | null;
+  ballsRemaining: number;
+  requiredRunRate: number | null;
+  firstInnings: { team: string; runs: number; wickets: number; overs: string } | null;
+  inningsComplete: boolean;
+  matchComplete: boolean;
+  result: string | null;
+}
+
+export type ExtrasType = 'wide' | 'noball' | 'legbye' | 'bye' | null;
+
+export interface Ball {
+  type: 'ball';
+  matchId: string;
+  seq: number;
+  cycle: number;
+  innings: number;
+  over: number;
+  ballInOver: number;
+  battingTeam: string;
+  batter: string;
+  nonStriker: string;
+  bowler: string;
+  runsBat: number;
+  extrasType: ExtrasType;
+  extrasRuns: number;
+  runs: number;
+  isLegal: boolean;
+  wicket: { type: string; playerOut: string } | null;
+  events: string[];
+  commentary: string | null;
+  commentarySource: string | null;
+  score: Score;
+  ts: number;
+}
+
+export interface MatchSummary {
+  id: string;
+  title: string;
+  teamA: string;
+  teamB: string;
+  status: string;
+  oversPerInnings: number;
+  lastSeq: number;
+}
+
+export interface PredictionWindow {
+  cycle: number;
+  innings: number;
+  over: number;
+}
+
+export interface InningsSummary {
+  cycle: number;
+  innings: number;
+  battingTeam: string;
+  headline: string;
+  summary: string;
+  highlights: string[];
+  source: 'ai' | 'template';
+  score: { runs: number; wickets: number; overs: string };
+}
+
+export interface MatchDetail {
+  match: MatchSummary;
+  score: Score | null;
+  predictionWindow: PredictionWindow;
+  summaries: InningsSummary[];
+}
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: 'fan' | 'admin';
+}
+
+export interface ChatMessage {
+  id: number;
+  matchId: string;
+  userId: string;
+  name: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface LeaderRow {
+  rank: number;
+  userId: string;
+  name: string;
+  points: number;
+  exact: number;
+  scored: number;
+}
+
+export type Bucket = '0-5' | '6-10' | '11+';
+
+export interface MyPrediction {
+  id: number;
+  cycle: number;
+  innings: number;
+  over: number;
+  bucket: Bucket;
+  status: 'pending' | 'scored' | 'void';
+  points: number | null;
+  overRuns: number | null;
+  createdAt: string;
+}
+
+export interface OverResult {
+  cycle: number;
+  innings: number;
+  over: number;
+  runs: number;
+  bucket: Bucket;
+}
+
+export interface Receipt {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface AskResult {
+  answer: string;
+  receipts: Receipt[];
+  source: 'rules' | 'ai' | 'facts' | 'refusal';
+  grounded: boolean;
+  asOf: { seq: number; cycle: number; innings: number | null; overs: string | null };
+}
+
+export interface CatchupMoment {
+  seq: number;
+  kind: 'wicket' | 'six' | 'four' | 'innings_end' | 'match_end';
+  text: string;
+  commentary: string | null;
+  score: string;
+}
+
+export interface Catchup {
+  since: number;
+  toSeq: number;
+  ballsMissed: number;
+  truncated: boolean;
+  minutesAway: number | null;
+  headline: string;
+  bullets: string[];
+  moments: CatchupMoment[];
+  stats: { runs: number; wickets: number; fours: number; sixes: number };
+  source: 'ai' | 'template';
+  summaries: InningsSummary[];
+}
