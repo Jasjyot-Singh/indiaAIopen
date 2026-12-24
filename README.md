@@ -7,13 +7,14 @@ A real-time cricket match centre with AI:
 - grounded AI commentary;
 - **Ask the match**, which answers every question with *receipts*;
 - **While You Were Away**, a catch-up card;
-- AI innings summaries and wicket push alerts.
+- AI innings summaries and wicket push alerts;
+- **player profiles** (batting, bowling, wagon wheel, form, a verified AI summary) and a **highlights reel** with animated replays.
 
 It's an installable, offline-capable PWA. An always-live demo match (`demo`) is driven by a built-in simulator that loops forever.
 
 **Live app:** https://krikbuzz-live-js.fly.dev. One origin serves the PWA, the REST API (`/api/...`) and the WebSocket (`wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`).
 
-Design, data model and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
+Design, data model and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md). The product idea, users and every feature are described in [PRODUCT.md](PRODUCT.md).
 
 ## Quick start (local)
 
@@ -47,7 +48,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (202 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (212 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -98,6 +99,9 @@ Admins get an **Admin** tab: pause (auto-resumes after 60 s), resume, bowl one b
 | GET | `/api/matches/:id/catchup?since=<seq>` | While You Were Away recap of the balls after `seq` |
 | GET | `/api/matches/:id/summaries` | AI innings summaries (3 highlights each) |
 | GET | `/api/push/config`, POST `/api/matches/:id/push/subscribe` and `/unsubscribe` | wicket push alerts |
+| GET | `/api/matches/:id/players` | all 22 players with headline stats over the retained games |
+| GET | `/api/matches/:id/players/:name` | full profile, verified AI summary with receipts, the player's highlights |
+| GET | `/api/matches/:id/highlights?type=&player=&cycle=&before=&limit=` | sixes, fours, wickets, milestones and winning hits, newest first, each with replay data |
 
 WebSocket message types:
 - `ball` (with an increasing integer `seq`)
@@ -127,6 +131,8 @@ WebSocket message types:
 | Unique | **Receipts**: every Ask answer lists the facts it used | ✅ | shown under each answer; `source` tells you if it came from rules, verified AI, or a refusal |
 | Unique | **While You Were Away** catch-up card | ✅ | `day2.test.ts` (exact totals, across the innings break); browser E2E |
 | Bonus | Push notification for wickets | ✅ | `day2.test.ts` (one push per wicket per subscriber, dead endpoints pruned, stub push service); real delivery needs a browser with push support (on iPhone, add to Home Screen first) |
+| Extra | **Player profiles** | ✅ | `players.test.ts`: every total reconciles with the raw balls (runs, wickets, bowler runs, balls faced); unknown players 404; AI summary kept only when its numbers are in its receipts |
+| Extra | **Highlights reel with animated replays** | ✅ | `players.test.ts`: one highlight per six/four/wicket, newest first, paging, sixes land over the rope; replay direction follows the commentary when it names a fielding position |
 | Bonus | Offline PWA scorecard | ✅ | service worker + saved snapshot; browser E2E reloads offline and shows the last scorecard |
 | Bonus | Voice Ask (English / Hindi) | ✅ | Web Speech API (`en-IN`/`hi-IN`), read-aloud answers; shown only where the browser supports it (Chrome, Edge, Safari) |
 
@@ -188,6 +194,8 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Catch-up headline:** a numerically valid AI headline merged two different games into one story. The prompt now keeps events in order (the verifier checks numbers, not chronology).
   - **Redis outage (chaos test):** with real Redis stopped mid-match, the first version kept both instances up but one fan per instance missed a ball published during the resubscribe, and the follower lagged ~7 s. Added a seq gap fill from Postgres in the hub and 1 s polling while degraded: re-run gave 0 gaps, 0 duplicates.
   - **Migration race:** booting two instances at once crashed one (`duplicate key … pg_type_typname_nsp_index`, concurrent `CREATE TABLE`). Migrations now run in one transaction under a Postgres advisory lock, with a test that runs three at once.
+  - **Replay direction:** the simulator doesn't record where a shot went, and a random direction would contradict commentary like "through the covers". Directions are now read from the commentary when it names a position and derived from `seq` otherwise, so they're stable on every machine. A unit test caught a 359.6° angle rounding to 360°.
+  - **Player summary budget:** a summary per player per ball would burn the free LLM quota. Summaries are frozen at the last finished game, globally rate-limited and verified like Ask.
   - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
 - **Where AI is used at runtime:** commentary, Ask (open questions only), innings summary phrasing, the catch-up headline and chat moderation tier 2. Each is checked by a number verifier or falls back. AI is never used in the scoreboard maths, auth, prediction scoring, or choosing highlights.
 
@@ -206,9 +214,10 @@ server/src
   chat/            rate limit, two-tier moderation
   ai/              LLM client, facts ("receipts"), Ask, commentary, innings summary
   live/            post-ball side effects, catch-up recap
+  players/         profiles, highlights, shot directions, verified AI player summary
   push/            Web Push wicket alerts
 server/test        unit, integration and contract tests (real Postgres, Redis)
 server/scripts     load test
-web/src            React PWA: live store (WS + replay), components, client scorecard
+web/src            React PWA: live store (WS + replay), components, client scorecard, SVG art and replays
 web/public         service worker, manifest, icons
 ```

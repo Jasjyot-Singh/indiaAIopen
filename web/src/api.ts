@@ -1,4 +1,4 @@
-import type { AskResult, Ball, Bucket, Catchup, ChatMessage, LeaderRow, MatchDetail, MyPrediction, PredictionWindow, User } from './types';
+import type { AskResult, Ball, Bucket, Catchup, ChatMessage, Highlight, HighlightType, LeaderRow, MatchDetail, MyPrediction, PlayerProfile, PlayerRow, PlayerSummary, PredictionWindow, StatsWindow, User } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -60,6 +60,15 @@ export const api = {
 
   ask: (id: string, question: string) => request<AskResult>('POST', `${m(id)}/ask`, { question }, { timeoutMs: 15_000 }),
   catchup: (id: string, since: number) => request<Catchup>('GET', `${m(id)}/catchup?since=${since}`),
+
+  players: (id: string) => request<{ window: StatsWindow; players: PlayerRow[] }>('GET', `${m(id)}/players`),
+  player: (id: string, name: string) =>
+    request<{ window: StatsWindow; player: PlayerProfile; summary: PlayerSummary; highlights: Highlight[] }>('GET', `${m(id)}/players/${encodeURIComponent(name)}`, undefined, { timeoutMs: 15_000 }),
+  highlights: (id: string, opts: { type?: HighlightType | 'all'; before?: number; limit?: number } = {}) =>
+    request<{ window: StatsWindow; highlights: Highlight[]; hasMore: boolean }>(
+      'GET',
+      `${m(id)}/highlights?type=${opts.type ?? 'all'}&limit=${opts.limit ?? 20}${opts.before ? `&before=${opts.before}` : ''}`,
+    ),
 
   simulate: (id: string, body: { action: string; intervalMs?: number }) => request<{ ok: boolean }>('POST', `${m(id)}/simulate`, body),
 

@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiError } from '../api';
+import type { Highlight, PlayerProfile, PlayerSummary, StatsWindow } from '../types';
+import { onOpenPlayer } from '../ui';
+import { PlayerAvatar, TeamCrest, teamColor } from './Art';
+import { Replay, WagonWheel } from './Replay';
+
+interface Data {
+  window: StatsWindow;
+  player: PlayerProfile;
+  summary: PlayerSummary;
+  highlights: Highlight[];
+}
+
+const Tile = ({ label, value, sub }: { label: string; value: React.ReactNode; sub?: string }) => (
+  <div className="tile">
+    <span className="tile-v">{value}</span>
+    <span className="tile-l">{label}</span>
+    {sub && <span className="tile-s">{sub}</span>}
+  </div>
+);
+const dash = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v);
+
+/** Player profile: opened from any player name in the app. */
+export function PlayerSheet({ matchId }: { matchId: string }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [name, setName] = useState<string | null>(null);
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [replay, setReplay] = useState<Highlight | null>(null);
+
+  useEffect(() => onOpenPlayer((n) => setName(n)), []);
+
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (name && !d.open) d.showModal();
+    if (!name && d.open) d.close();
+    if (!name) return;
+    let alive = true;
+    setData(null);
+    setError(null);
+    setReplay(null);
+    api.player(matchId, name).then(
+      (r) => alive && (setData(r), setReplay(r.highlights[0] ?? null)),
+      (e: ApiError) => alive && setError(e.message),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [name, matchId]);
+
+  const p = data?.player;
+  const c = teamColor(p?.team ?? '');
+  const b = p?.batting;
+  const bw = p?.bowling;
+
+  return (
+    <dialog ref={ref} className="dialog sheet" aria-labelledby="ps-name" onClose={() => setName(null)}>
+      <div className="ps-hero" style={{ background: `linear-gradient(135deg, ${c.main}, ${c.dark})` }}>
+        <button className="btn icon ghost ps-close" onClick={() => setName(null)} aria-label="Close player profile">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+        </button>
+        {name && <PlayerAvatar name={name} team={p?.team ?? ''} role={p?.role} number={p?.battingPosition} size={84} />}
+        <div>
+          <h2 id="ps-name">{name}</h2>
+          {p && (
+            <p className="ps-meta">
+              <TeamCrest team={p.team} code={p.short} size={18} /> {p.team} · {p.role} · #{p.battingPosition}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="ps-body">
+        {error && <p className="note error" role="alert">{error}</p>}
+        {!data && !error && (
+          <div aria-busy="true" aria-label="Loading profile">
+            <div className="skeleton skeleton-title" />
+            <div className="skeleton skeleton-line" />
+            <div className="skeleton skeleton-line short" />
+          </div>
+        )}
+        {data && p && b && bw && (
+          <>
+            <p className="muted small">
+              Across the last {data.window.games} games of the demo loop (games {data.window.fromCycle}–{data.window.toCycle}). Fictional player; every number is computed from stored deliveries.
+            </p>
+
+            <section className="ps-summary" aria-label="AI summary">
+              <header>
+                <span className="eyebrow">Player summary</span>
+                <span className={`tag ${data.summary.source === 'ai' ? 'tag-ai' : 'tag-plain'}`}>{data.summary.source === 'ai' ? 'AI · verified' : 'From the stats'}</span>
+              </header>
+              <p>{data.summary.text}</p>
+              {data.summary.receipts.length > 0 && (
+                <details className="receipts">
+                  <summary>Receipts ({data.summary.receipts.length}){data.summary.throughGame ? ` · through game ${data.summary.throughGame}` : ''}</summary>
+                  <ul>
+                    {data.summary.receipts.map((r) => (
+                      <li key={r.id}><span className="rid">{r.id}</span><span className="rlabel">{r.label}</span><span className="rvalue">{r.value}</span></li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+
+            <h3 className="ps-h">Batting</h3>
+            {b.innings ? (
+              <>
+                <div className="tiles">
+                  <Tile label="Runs" value={b.runs} sub={`${b.innings} inns`} />
+                  <Tile label="Strike rate" value={b.strikeRate} />
+                  <Tile label="Average" value={dash(b.average)} sub={`${b.notOuts} not out`} />
+                  <Tile label="Highest" value={b.highest ? `${b.highest.runs}${b.highest.notOut ? '*' : ''}` : '–'} sub={b.highest ? `game ${b.highest.cycle}` : undefined} />
+                  <Tile label="Fours" value={b.fours} />
+                  <Tile label="Sixes" value={b.sixes} />
+                  <Tile label="30s / 50s" value={`${b.thirties} / ${b.fifties}`} sub={b.hundreds ? `${b.hundreds} hundreds` : undefined} />
+                  <Tile label="Ducks" value={b.ducks} />
+                </div>
+                <div className="ps-row">
+                  <span className="eyebrow">Recent form</span>
+                  <ol className="form" aria-label="Last five innings, newest first">
+                    {b.form.map((i) => (
+                      <li key={`${i.cycle}-${i.innings}`} className={i.runs >= 30 ? 'hot' : i.out && i.runs < 10 ? 'cold' : ''} title={`Game ${i.cycle}: ${i.runs}${i.out ? '' : '*'} (${i.balls})${i.dismissal ? `, ${i.dismissal}` : ''}`}>
+                        {i.runs}{i.out ? '' : '*'}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+                {Object.keys(b.dismissals).length > 0 && (
+                  <div className="ps-row">
+                    <span className="eyebrow">How out</span>
+                    <div className="dismiss-bar" aria-label={Object.entries(b.dismissals).map(([k, v]) => `${k} ${v}`).join(', ')}>
+                      {Object.entries(b.dismissals).map(([k, v]) => (
+                        <span key={k} className={`d-${k.replace(' ', '-')}`} style={{ flex: v }}>{k} {v}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {p.wagonWheel.length > 0 && <WagonWheel shots={p.wagonWheel} name={p.name} />}
+              </>
+            ) : (
+              <p className="muted">Hasn't batted in these games.</p>
+            )}
+
+            {bw.innings > 0 && (
+              <>
+                <h3 className="ps-h">Bowling</h3>
+                <div className="tiles">
+                  <Tile label="Wickets" value={bw.wickets} sub={`${bw.innings} inns`} />
+                  <Tile label="Economy" value={dash(bw.economy)} />
+                  <Tile label="Best" value={bw.best ? `${bw.best.wickets}/${bw.best.runs}` : '–'} sub={bw.best ? `game ${bw.best.cycle}` : undefined} />
+                  <Tile label="Overs" value={bw.overs} />
+                  <Tile label="Average" value={dash(bw.average)} />
+                  <Tile label="Dot balls" value={`${dash(bw.dotPct)}%`} sub={`${bw.dots} dots`} />
+                  <Tile label="4s / 6s conceded" value={`${bw.foursConceded} / ${bw.sixesConceded}`} />
+                  <Tile label="3-wkt hauls" value={bw.threeFors} />
+                </div>
+              </>
+            )}
+
+            {data.highlights.length > 0 && (
+              <>
+                <h3 className="ps-h">Highlights</h3>
+                {replay && <Replay key={replay.id} h={replay} className="ps-replay" />}
+                <ul className="mini-hl">
+                  {data.highlights.map((h) => (
+                    <li key={h.id}>
+                      <button className={`mini-hl-btn hl-${h.type} ${replay?.id === h.id ? 'on' : ''}`} onClick={() => setReplay(h)} aria-pressed={replay?.id === h.id}>
+                        <span className={`hl-dot hl-${h.type}`} aria-hidden="true" />
+                        <span className="mini-t">{h.title}</span>
+                        <span className="mini-m">G{h.cycle} · {h.overBall} ov · {h.scoreAfter}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </dialog>
+  );
+}

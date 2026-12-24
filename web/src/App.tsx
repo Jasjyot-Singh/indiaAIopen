@@ -11,13 +11,16 @@ import { Ask } from './components/Ask';
 import { CatchUp } from './components/CatchUp';
 import { AuthDialog } from './components/AuthDialog';
 import { Admin } from './components/Admin';
+import { Stats } from './components/Stats';
+import { PlayerSheet } from './components/PlayerSheet';
 import { clock, timeAgo } from './ui';
 
-type Tab = 'live' | 'scorecard' | 'predict' | 'leaders' | 'chat' | 'ask' | 'admin';
-const LABELS: Record<Tab, string> = { live: 'Live', scorecard: 'Scorecard', predict: 'Predict', leaders: 'Leaders', chat: 'Chat', ask: 'Ask', admin: 'Admin' };
+type Tab = 'live' | 'scorecard' | 'stats' | 'predict' | 'leaders' | 'chat' | 'ask' | 'admin';
+const LABELS: Record<Tab, string> = { live: 'Live', scorecard: 'Scorecard', stats: 'Stats', predict: 'Predict', leaders: 'Leaders', chat: 'Chat', ask: 'Ask', admin: 'Admin' };
 const ICONS: Record<Tab, string> = {
   live: 'M3 12h4l3-8 4 16 3-8h4',
   scorecard: 'M4 5h16M4 12h16M4 19h16',
+  stats: 'M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7Z',
   predict: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 3',
   leaders: 'M7 21V11M12 21V4M17 21v-7',
   chat: 'M4 5h16v10H8l-4 4V5Z',
@@ -116,7 +119,7 @@ export function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const initial = (location.hash.slice(1) as Tab) || 'live';
   const [mobileTab, setMobileTab] = useState<Tab>(initial in LABELS ? initial : 'live');
-  const [leftTab, setLeftTab] = useState<Tab>(['live', 'scorecard'].includes(initial) ? initial : 'live');
+  const [leftTab, setLeftTab] = useState<Tab>(['live', 'scorecard', 'stats'].includes(initial) ? initial : 'live');
   const [rightTab, setRightTab] = useState<Tab>(['predict', 'leaders', 'chat', 'ask', 'admin'].includes(initial) ? initial : 'predict');
 
   useEffect(() => {
@@ -135,6 +138,7 @@ export function App() {
     switch (t) {
       case 'live': return <Feed store={store} />;
       case 'scorecard': return <ScorecardView store={store} />;
+      case 'stats': return <Stats store={store} />;
       case 'predict': return <Predict store={store} onSignIn={signIn} />;
       case 'leaders': return <Leaderboard store={store} />;
       case 'chat': return <Chat store={store} onSignIn={signIn} />;
@@ -156,7 +160,7 @@ export function App() {
             <div className="col">
               <CatchUp store={store} />
               <Scoreboard store={store} />
-              <TabPanel id="left" tabs={['live', 'scorecard']} active={leftTab} onChange={go(setLeftTab)} render={render} />
+              <TabPanel id="left" tabs={['live', 'scorecard', 'stats']} active={leftTab} onChange={go(setLeftTab)} render={render} />
             </div>
             <div className="col">
               <TabPanel id="right" tabs={['predict', 'leaders', 'chat', 'ask', ...(admin ? (['admin'] as Tab[]) : [])]} active={rightTab} onChange={go(setRightTab)} render={render} />
@@ -166,12 +170,13 @@ export function App() {
           <>
             <CatchUp store={store} />
             <Scoreboard store={store} />
-            <TabPanel id="m" tabs={['live', 'scorecard', 'predict', 'leaders', 'chat', 'ask', ...(admin ? (['admin'] as Tab[]) : [])]} active={mobileTab} onChange={go(setMobileTab)} render={render} />
+            <TabPanel id="m" tabs={['live', 'scorecard', 'stats', 'predict', 'leaders', 'chat', 'ask', ...(admin ? (['admin'] as Tab[]) : [])]} active={mobileTab} onChange={go(setMobileTab)} render={render} />
           </>
         )}
       </main>
       <Announcer store={store} />
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
+      <PlayerSheet matchId={store.state.matchId} />
     </>
   );
 }

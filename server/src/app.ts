@@ -12,6 +12,7 @@ import type { PredictionService } from './predictions/service.js';
 import type { ChatService } from './chat/service.js';
 import type { PushService } from './push/service.js';
 import type { AskCache } from './ai/ask.js';
+import type { PlayerService } from './players/service.js';
 import { authMiddleware } from './auth/auth.js';
 import { errorHandler, notFoundHandler } from './http/errors.js';
 import { authRoutes } from './routes/auth.js';
@@ -28,6 +29,7 @@ export interface Deps {
   simulator?: { matchId: string; sim: Simulator };
   push?: PushService;
   askCache: AskCache;
+  players: PlayerService;
   webDist?: string;
   stats?: () => Record<string, unknown>;
 }

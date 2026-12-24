@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import { computeScore, toBallLike } from '../score';
-import { ballChip, short } from '../ui';
+import { ballChip, openPlayer, short } from '../ui';
+import { StadiumHero, TeamCrest } from './Art';
 
 export function Scoreboard({ store }: { store: LiveStore }) {
   const score = useLive(store, (s) => s.score);
@@ -38,19 +39,41 @@ export function Scoreboard({ store }: { store: LiveStore }) {
   else if (score.innings === 2 && score.runsNeeded !== null) status = `Need ${score.runsNeeded} from ${score.ballsRemaining} ball${score.ballsRemaining === 1 ? '' : 's'}`;
   else status = `${match?.oversPerInnings ?? 5}-over innings, ${score.innings === 1 ? 'first innings' : 'chase'}`;
 
+  const other = score.bowlingTeam;
+  const otherLine = score.innings === 2 && score.firstInnings ? `${score.firstInnings.runs}/${score.firstInnings.wickets}` : score.innings === 1 ? 'Yet to bat' : '';
+  const phase = score.result ? 'Result' : score.inningsComplete && score.innings === 1 ? 'Innings break' : score.innings === 1 ? '1st innings' : '2nd innings';
+  const PlayerName = ({ name, strike }: { name: string; strike?: boolean }) => (
+    <button className="name link-btn plain" onClick={() => openPlayer(name)} aria-label={`${name}${strike ? ', on strike' : ''}: open profile`}>
+      {name}{strike && <span className="strike" aria-hidden="true">*</span>}
+    </button>
+  );
+
   return (
-    <section className="card scoreboard" aria-label="Scoreboard">
-      <div className="sb-top">
-        <div>
-          <div className="sb-team">
-            <span className="team-badge" aria-hidden="true">{short(score.battingTeam)}</span>
-            <span>{score.battingTeam}</span>
+    <section className="scoreboard" aria-label="Scoreboard">
+      <div className="sb-hero">
+        <StadiumHero batting={score.battingTeam} bowling={other} />
+        <span className="sb-game">Game {score.cycle} · {match?.oversPerInnings ?? 5}-over demo</span>
+      </div>
+      <div className="sb-card card">
+        <span className={`sb-phase ${score.result ? 'done' : ''}`}>{!score.result && <i aria-hidden="true" />}{phase}</span>
+        <div className="sb-top">
+          <div className="sb-side">
+            <TeamCrest team={score.battingTeam} code={short(score.battingTeam)} size={40} />
+            <span className="sb-team">{score.battingTeam}</span>
           </div>
-          <div className="sb-score">
-            <span className="runs">{score.runs}/{score.wickets}</span>
-            <span className="overs">({score.overs} ov)</span>
+          <div className="sb-center">
+            <div className="sb-score">
+              <span className="runs">{score.runs}/{score.wickets}</span>
+              <span className="overs">{score.overs} overs</span>
+            </div>
+          </div>
+          <div className="sb-side">
+            <TeamCrest team={other} code={short(other)} size={40} />
+            <span className="sb-team">{other}</span>
+            {otherLine && <span className="sb-other">{otherLine}</span>}
           </div>
         </div>
+
         <dl className="sb-rates">
           <div><dt>CRR</dt><dd>{score.runRate.toFixed(2)}</dd></div>
           {score.innings === 2 && score.requiredRunRate !== null && !score.matchComplete && (
@@ -58,47 +81,45 @@ export function Scoreboard({ store }: { store: LiveStore }) {
           )}
           {score.target && <div><dt>Target</dt><dd>{score.target}</dd></div>}
         </dl>
-      </div>
+        <p className={`sb-status ${score.result ? 'result' : ''}`}>{status}</p>
 
-      <p className={`sb-status ${score.result ? 'result' : ''}`}>{status}</p>
-      {score.firstInnings && score.innings === 2 && (
-        <p className="sb-first">
-          {short(score.firstInnings.team)} {score.firstInnings.runs}/{score.firstInnings.wickets}
-        </p>
-      )}
-
-      {latest && !score.inningsComplete && (
-        <div className="sb-players">
-          <div className="sb-batters">
-            {[striker, nonStriker].map((p, i) =>
-              p ? (
-                <div key={p.name} className="player">
-                  <span className="name">{p.name}{i === 0 && <span aria-label="on strike"> *</span>}</span>
-                  <span className="fig">{p.runs} <small>({p.balls})</small></span>
+        {latest && !score.inningsComplete && (
+          <div className="sb-players">
+            <div className="sb-batters">
+              <span className="sb-label">Batting</span>
+              {[striker, nonStriker].map((p, i) =>
+                p ? (
+                  <div key={p.name} className="player">
+                    <PlayerName name={p.name} strike={i === 0} />
+                    <span className="fig">{p.runs} <small>({p.balls})</small></span>
+                  </div>
+                ) : null,
+              )}
+            </div>
+            {bowler && (
+              <div className="player bowler">
+                <span className="sb-label">Bowling</span>
+                <div className="player">
+                  <PlayerName name={bowler.name} />
+                  <span className="fig">{bowler.wickets}/{bowler.runs} <small>({bowler.overs})</small></span>
                 </div>
-              ) : null,
+              </div>
             )}
           </div>
-          {bowler && (
-            <div className="player bowler">
-              <span className="name">{bowler.name}</span>
-              <span className="fig">{bowler.wickets}/{bowler.runs} <small>({bowler.overs})</small></span>
-            </div>
-          )}
-        </div>
-      )}
+        )}
 
-      {thisOver.length > 0 && (
-        <div className="this-over">
-          <span className="label">Over {latest!.over}</span>
-          <ol className="chips" aria-label={`This over: ${thisOver.map((b) => ballChip(b).spoken).join(', ')}`}>
-            {thisOver.map((b) => {
-              const c = ballChip(b);
-              return <li key={b.seq} className={`chip chip-${c.kind}`} aria-hidden="true">{c.label}</li>;
-            })}
-          </ol>
-        </div>
-      )}
+        {thisOver.length > 0 && (
+          <div className="this-over">
+            <span className="label">Over {latest!.over}</span>
+            <ol className="chips" aria-label={`This over: ${thisOver.map((b) => ballChip(b).spoken).join(', ')}`}>
+              {thisOver.map((b) => {
+                const c = ballChip(b);
+                return <li key={b.seq} className={`chip chip-${c.kind}`} aria-hidden="true">{c.label}</li>;
+              })}
+            </ol>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

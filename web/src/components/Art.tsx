@@ -1,0 +1,170 @@
+/**
+ * Original illustrations (no stock photos): the players are fictional, and real match photos are
+ * copyrighted. Everything here is inline SVG, so it is crisp at any size and costs no requests.
+ */
+
+export const TEAM_COLORS: Record<string, { main: string; dark: string; light: string; ink: string }> = {
+  'Mumbai Mavericks': { main: '#2563eb', dark: '#1e3a8a', light: '#dbeafe', ink: '#fff' },
+  'Chennai Chargers': { main: '#f5b301', dark: '#a16207', light: '#fef3c7', ink: '#3b2a00' },
+};
+export const teamColor = (team: string) => TEAM_COLORS[team] ?? { main: '#0891b2', dark: '#155e75', light: '#cffafe', ink: '#fff' };
+
+const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+const SKIN = ['#8d5524', '#a8693c', '#c68642', '#b5774b', '#7a4a26', '#d29a6a'];
+
+/** A shield crest with the team's short code. */
+export function TeamCrest({ team, code, size = 40 }: { team: string; code: string; size?: number }) {
+  const c = teamColor(team);
+  const id = `crest-${code}`;
+  return (
+    <svg viewBox="0 0 40 46" width={size} height={size * 1.15} aria-hidden="true" className="crest">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={c.main} />
+          <stop offset="1" stopColor={c.dark} />
+        </linearGradient>
+      </defs>
+      <path d="M20 1 38 7v15c0 11-8 19-18 23C10 41 2 33 2 22V7Z" fill={`url(#${id})`} stroke="#fff" strokeWidth="2" />
+      <path d="M8 30c6-3 18-3 24 0" stroke="rgba(255,255,255,.45)" strokeWidth="2" fill="none" />
+      <text x="20" y="24" textAnchor="middle" fontSize="11" fontWeight="800" fill={c.ink} fontFamily="system-ui, sans-serif">{code}</text>
+    </svg>
+  );
+}
+
+/** An illustrated cricketer bust in team colours: helmet for batters, cap for bowlers, with a shirt number. */
+export function PlayerAvatar({ name, team, role, number, size = 44 }: { name: string; team: string; role?: 'Batter' | 'Bowler'; number?: number; size?: number }) {
+  const c = teamColor(team);
+  const h = hash(name);
+  const skin = SKIN[h % SKIN.length];
+  const helmet = role !== 'Bowler';
+  return (
+    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden="true" className="pavatar">
+      <circle cx="32" cy="32" r="32" fill={c.light} />
+      <clipPath id={`clip-${h}`}><circle cx="32" cy="32" r="32" /></clipPath>
+      <g clipPath={`url(#clip-${h})`}>
+        {/* shoulders and shirt */}
+        <path d="M6 64c2-14 12-20 26-20s24 6 26 20Z" fill={c.main} />
+        <path d="M24 45l8 8 8-8" fill="none" stroke={c.dark} strokeWidth="3" />
+        {number !== undefined && (
+          <text x="46" y="60" textAnchor="middle" fontSize="9" fontWeight="800" fill={c.ink} fontFamily="system-ui, sans-serif">{number}</text>
+        )}
+        {/* neck and head */}
+        <rect x="27" y="36" width="10" height="10" rx="3" fill={skin} />
+        <ellipse cx="32" cy="28" rx="11" ry="12.5" fill={skin} />
+        {helmet ? (
+          <>
+            <path d="M19 27c0-9 6-15 13-15s13 6 13 15h-4c-2-3-6-4-9-4s-7 1-9 4Z" fill={c.dark} />
+            <path d="M21 27h22" stroke={c.main} strokeWidth="3" strokeLinecap="round" />
+            <path d="M22 30h20M22 34h20M26 29v8M32 29v8M38 29v8" stroke="#cbd5e1" strokeWidth="1.3" />
+          </>
+        ) : (
+          <>
+            <path d="M20 24c0-8 5-12 12-12s12 4 12 12Z" fill={c.main} />
+            <path d="M32 22h16c0 2-2 3-4 3H32Z" fill={c.dark} />
+            <circle cx="28" cy="29" r="1.3" fill="#1f2937" />
+            <circle cx="36" cy="29" r="1.3" fill="#1f2937" />
+            <path d="M29 34c2 1.5 4 1.5 6 0" stroke="#1f2937" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+          </>
+        )}
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * The match-centre hero: a daytime stadium with the batting side's batter mid-drive.
+ * `batting` and `bowling` tint the players, so the art follows the live match.
+ */
+export function StadiumHero({ batting, bowling }: { batting: string; bowling: string }) {
+  const bat = teamColor(batting);
+  const bowl = teamColor(bowling);
+  return (
+    <svg viewBox="0 0 400 210" className="hero-art" role="img" aria-label="Illustration of the stadium" preserveAspectRatio="xMidYMax slice">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7dd3fc" />
+          <stop offset=".6" stopColor="#cffafe" />
+          <stop offset="1" stopColor="#ecfeff" />
+        </linearGradient>
+        <linearGradient id="grass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#4ade80" />
+          <stop offset="1" stopColor="#15803d" />
+        </linearGradient>
+        <pattern id="stripes" width="40" height="210" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)">
+          <rect width="20" height="210" fill="rgba(255,255,255,.07)" />
+        </pattern>
+        <pattern id="crowd" width="9" height="7" patternUnits="userSpaceOnUse">
+          <rect width="9" height="7" fill="#0e7490" />
+          <circle cx="2.5" cy="3" r="1.6" fill="#f472b6" />
+          <circle cx="6.8" cy="4.2" r="1.6" fill="#fde047" />
+          <circle cx="4.6" cy="6.4" r="1.4" fill="#e0f2fe" />
+        </pattern>
+        <radialGradient id="glow" cx=".5" cy=".5" r=".5">
+          <stop offset="0" stopColor="#fff" stopOpacity=".95" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="400" height="210" fill="url(#sky)" />
+      {/* clouds */}
+      <g fill="#fff" opacity=".85">
+        <ellipse cx="70" cy="30" rx="28" ry="8" />
+        <ellipse cx="88" cy="25" rx="18" ry="9" />
+        <ellipse cx="300" cy="22" rx="30" ry="7" />
+        <ellipse cx="320" cy="18" rx="16" ry="8" />
+      </g>
+      {/* floodlights */}
+      {[28, 372].map((x) => (
+        <g key={x}>
+          <rect x={x - 1.5} y="30" width="3" height="70" fill="#64748b" />
+          <rect x={x - 12} y="22" width="24" height="12" rx="2" fill="#334155" />
+          <g fill="#fef9c3">{[0, 1, 2, 3].map((i) => <circle key={i} cx={x - 8 + i * 5.3} cy="28" r="1.8" />)}</g>
+          <circle cx={x} cy="28" r="22" fill="url(#glow)" />
+        </g>
+      ))}
+      {/* stands */}
+      <path d="M0 62 Q200 40 400 62 V118 H0Z" fill="#155e75" />
+      <path d="M0 68 Q200 47 400 68 V114 H0Z" fill="url(#crowd)" />
+      <path d="M0 62 Q200 40 400 62" stroke="#e0f2fe" strokeWidth="3" fill="none" />
+      <rect x="0" y="108" width="400" height="8" fill="#0891b2" />
+      <g fill="#ecfeff" fontSize="6" fontWeight="800" fontFamily="system-ui, sans-serif" letterSpacing="2">
+        <text x="40" y="114">KRIKBUZZ LIVE</text>
+        <text x="260" y="114">KRIKBUZZ LIVE</text>
+      </g>
+      {/* field */}
+      <path d="M0 116 H400 V210 H0Z" fill="url(#grass)" />
+      <path d="M0 116 H400 V210 H0Z" fill="url(#stripes)" />
+      <ellipse cx="200" cy="200" rx="170" ry="55" fill="none" stroke="rgba(255,255,255,.35)" strokeWidth="1.5" strokeDasharray="4 5" />
+      {/* pitch */}
+      <path d="M182 122 H218 L240 210 H160Z" fill="#e7d3a1" />
+      <path d="M178 174 H222 M186 132 H214" stroke="#fff" strokeWidth="1.5" />
+      {/* far stumps + bowler */}
+      <g stroke="#f8fafc" strokeWidth="1.4"><path d="M196 122v-9M200 122v-9M204 122v-9" /></g>
+      <g transform="translate(228 104) scale(.55)">
+        <circle cx="0" cy="0" r="5" fill="#7a4a26" />
+        <path d="M-6 6h12l3 22h-6l-3-12-3 12h-6Z" fill={bowl.main} />
+        <path d="M6 9l10-10" stroke={bowl.main} strokeWidth="4" strokeLinecap="round" />
+      </g>
+      {/* near stumps */}
+      <g stroke="#fff" strokeWidth="2.6" strokeLinecap="round"><path d="M190 176v-24M200 176v-24M210 176v-24" /></g>
+      <path d="M188 152h24" stroke="#fbbf24" strokeWidth="2" />
+      {/* batter, mid cover drive */}
+      <g transform="translate(232 124)">
+        <ellipse cx="0" cy="52" rx="22" ry="4" fill="rgba(0,0,0,.18)" />
+        <path d="M-8 18 L-14 50 H-7 L-2 30 L4 50 H11 L6 18Z" fill="#f8fafc" />
+        <path d="M-15 44h9v8h-9ZM3 44h9v8H3Z" fill="#f8fafc" stroke="#cbd5e1" />
+        <path d="M-10 -6h20l3 26h-26Z" fill={bat.main} />
+        <path d="M-10 4h20" stroke={bat.dark} strokeWidth="2" />
+        <circle cx="0" cy="-14" r="8" fill="#a8693c" />
+        <path d="M-9 -15c0-7 4-11 9-11s9 4 9 11Z" fill={bat.dark} />
+        <path d="M-9 -14h18" stroke="#cbd5e1" strokeWidth="1.5" />
+        <path d="M-8 0 L-24 10" stroke={bat.main} strokeWidth="6" strokeLinecap="round" />
+        <path d="M8 0 L-20 12" stroke={bat.main} strokeWidth="6" strokeLinecap="round" />
+        <path d="M-22 11 L-46 30" stroke="#f5deb3" strokeWidth="5" strokeLinecap="round" />
+        <path d="M-22 11 L-46 30" stroke="#d6b98c" strokeWidth="1.2" />
+      </g>
+      {/* ball and trail */}
+      <path d="M184 152 Q150 136 110 128" stroke="#fff" strokeWidth="2" strokeDasharray="3 4" fill="none" opacity=".9" />
+      <circle cx="106" cy="127" r="4" fill="#dc2626" stroke="#fff" strokeWidth="1" />
+    </svg>
+  );
+}

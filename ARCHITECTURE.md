@@ -138,6 +138,13 @@ The teams and players are **fictional**, so the model has no real-world statisti
 - **Commentary** may use at most 35% of the per-minute budget and 60% of the daily generation cap, so fans' Ask questions and summaries always have quota.
 - **A 429** puts that model on a cooldown that honours `Retry-After`.
 
+### Player profiles and highlights
+
+- **Source:** every number comes from the stored balls of the retained games (the demo keeps about 20), grouped by innings and passed through the same `computeScore` that draws the scorecard. A profile can't disagree with a scorecard, and `players.test.ts` reconciles the totals with the raw balls.
+- **Caching:** profiles and highlights are recomputed at most every 4 s per instance with a single in-flight query, so a crowd opening profiles costs one read of about 1,500 rows per ball, not one per fan.
+- **AI player summary:** numbered facts about the player go to the model. It must cite them, and the number verifier from Ask applies. The summary is frozen at the last finished game (so it isn't rewritten every ball) and limited to 6 generations a minute. Otherwise the template is used.
+- **Replays, not video:** the match is simulated, so there's no footage, and real clips are copyrighted. Each highlight carries a shot direction and distance, drawn as an animated SVG replay. Direction comes from the commentary when it names a fielding position ("through the covers"), so the replay never contradicts it. Otherwise it's derived from a hash of `seq`, so it's identical on every machine. Wagon wheels use the same function.
+
 ## 6. Trade-offs
 
 | Choice | Alternative | Why this one |
@@ -150,6 +157,7 @@ The teams and players are **fictional**, so the model has no real-world statisti
 | PWA served by the API | Separate Vercel frontend | One origin: no CORS, a strict CSP (`connect-src 'self' wss:`), one deploy. The trade-off is that the API's CDN story is weaker; static assets are hashed and served `immutable`. |
 | Client-side scorecard (pure `computeScore`, shared logic) | Refetching `/matches/:id` at each over | Thousands of fans would all refetch on the same tick. Instead, every ball updates the card locally at no server cost. |
 | Rules before the LLM in Ask | LLM for everything | Instant, free and correct by construction for most questions. It also keeps working when the free-tier LLM is rate-limited. |
+| Animated SVG replays | Video clips | No footage exists for a simulated match, and real clips are copyrighted. Replays are tiny, instant, offline-capable and consistent with the commentary. |
 | Fictional teams | Real fixtures | No licensing, and no hallucinated "career stats" from the model's training data. |
 | `CORS_ORIGIN=*` | Allow-list | Auth is a Bearer token in a header, never a cookie, so a wildcard can't enable CSRF. It also lets graders call the API from anywhere. |
 
@@ -194,7 +202,7 @@ In order of what fails first:
 
 | Test | Result |
 |---|---|
-| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience) | 202 passing |
+| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players) | 212 passing |
 | Chaos: real Redis stopped for 15 s under 2 instances | 0 gaps, 0 duplicates on both; one leader throughout; max latency 3.0 s at the moment of failure |
 | Local load: 200 clients across 2 instances, 20 reconnects | p99 10 ms, 0 missed |
 | **Live** load: 50 clients against the Fly URL, 10 reconnects | p50 74 ms · p99 89 ms · 100% under 1 s · 0 missed / duplicate / out of order |
