@@ -1,8 +1,8 @@
 # Fly.io config for the API + WebSocket hub.
 # Two machines share Postgres (Neon) and Redis (Upstash); Redis pub/sub fans
 # every ball out to fans on both, and a Redis lock picks one simulator leader.
-app = "krikbuzz-live-api"   # change to your app name
-primary_region = "bom"      # Mumbai
+app = "krikbuzz-live-js"
+primary_region = "sin"      # Singapore: ~55 ms to Upstash Mumbai, close to fans in India (bom is closed to new machines)
 
 [build]
   dockerfile = "Dockerfile"

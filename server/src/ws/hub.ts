@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Db } from '../db/pool.js';
 import type { Store } from '../infra/store.js';
-import { getBallsSince, getLatestBall, getMatch } from '../matches/repo.js';
+import { getBallsSince, getLatestBall, getMatch, toBallMessage, type BallMessage, type BallRow } from '../matches/repo.js';
 import { channelFor, presenceKey } from './channels.js';
 
 const REPLAY_PAGE = 1000;
@@ -11,6 +11,7 @@ const HEARTBEAT_MS = 15_000;
 const PRESENCE_MS = 5_000;
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024; // slow consumer protection
 const MAX_CLIENT_MESSAGE = 4 * 1024;
+const DEFAULT_RECENT = 2000; // balls kept in memory per match for instant replay
 
 interface Client {
   ws: WebSocket;
@@ -23,6 +24,8 @@ interface Client {
 interface MatchRoom {
   clients: Set<Client>;
   unsubscribe: Promise<() => Promise<void>>;
+  /** Contiguous run of the most recent balls (ascending seq), fed by the live stream. */
+  recent: BallMessage[];
 }
 
 /**
@@ -38,6 +41,12 @@ interface MatchRoom {
  *   3. flush the buffer, dropping balls with seq <= the last one replayed.
  * Subscribing before reading the DB closes the race where a ball is bowled between
  * the replay query and the subscription; the seq check removes the overlap.
+ *
+ * Fast path: each instance keeps the last ~2000 balls in memory (fed by the same live
+ * stream, kept strictly contiguous). A reconnect whose gap is inside that window is
+ * replayed from memory synchronously: no DB round trip, so a reconnect storm doesn't
+ * hit Postgres and live balls are never held behind a slow replay. Older gaps, or an
+ * instance that just started, fall back to Postgres.
  */
 export class Hub {
   private wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE, perMessageDeflate: false });
@@ -51,7 +60,33 @@ export class Hub {
     private store: Store,
     private instanceId: string,
     private log: (m: string) => void = (m) => console.log(`[ws] ${m}`),
+    private recentMax = DEFAULT_RECENT,
   ) {}
+
+  /** Subscribe to a match before any fan connects and preload its recent balls. */
+  async warm(matchId: string) {
+    const room = this.room(matchId);
+    await room.unsubscribe;
+    const { rows } = await this.db.query<BallRow>(
+      'SELECT * FROM (SELECT * FROM balls WHERE match_id = $1 ORDER BY seq DESC LIMIT $2) t ORDER BY seq ASC',
+      [matchId, this.recentMax],
+    );
+    // Merge with anything that arrived live while we were querying, then keep only
+    // the newest contiguous run.
+    const bySeq = new Map<number, BallMessage>();
+    for (const r of rows) bySeq.set(r.seq, toBallMessage(r));
+    for (const b of room.recent) bySeq.set(b.seq, b);
+    const sorted = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    let start = sorted.length - 1;
+    while (start > 0 && sorted[start - 1].seq === sorted[start].seq - 1) start--;
+    room.recent = sorted.slice(Math.max(0, start), sorted.length).slice(-this.recentMax);
+  }
+
+  /** For tests/diagnostics. */
+  recentRange(matchId: string): [number, number] | null {
+    const r = this.rooms.get(matchId)?.recent;
+    return r?.length ? [r[0].seq, r[r.length - 1].seq] : null;
+  }
 
   attach(server: Server) {
     server.on('upgrade', (req, socket, head) => void this.handleUpgrade(req, socket, head));
@@ -96,24 +131,43 @@ export class Hub {
   private room(matchId: string): MatchRoom {
     let room = this.rooms.get(matchId);
     if (!room) {
-      const clients = new Set<Client>();
-      room = { clients, unsubscribe: this.store.subscribe(channelFor(matchId), (raw) => this.dispatch(clients, raw)) };
-      this.rooms.set(matchId, room);
+      const r: MatchRoom = { clients: new Set<Client>(), recent: [], unsubscribe: Promise.resolve(async () => {}) };
+      r.unsubscribe = this.store.subscribe(channelFor(matchId), (raw) => this.dispatch(r, raw));
+      this.rooms.set(matchId, r);
+      room = r;
     }
     return room;
   }
 
   /** One parse per message per instance; the raw string is what goes on every socket. */
-  private dispatch(clients: Set<Client>, raw: string) {
+  private dispatch(room: MatchRoom, raw: string) {
     let seq: number | null = null;
     if (raw.startsWith('{"type":"ball"')) {
-      const m = /"seq":(\d+)/.exec(raw);
-      seq = m ? Number(m[1]) : null;
+      const ball = JSON.parse(raw) as BallMessage;
+      seq = ball.seq;
+      this.remember(room, ball);
+    } else if (raw.startsWith('{"type":"commentary"')) {
+      const m = JSON.parse(raw) as { seq: number; text: string; source: string };
+      const first = room.recent[0]?.seq;
+      const b = first === undefined ? undefined : room.recent[m.seq - first];
+      if (b && b.seq === m.seq) {
+        b.commentary = m.text;
+        b.commentarySource = m.source;
+      }
     }
-    for (const c of clients) {
+    for (const c of room.clients) {
       if (c.replaying) c.buffer.push({ seq, raw });
       else this.send(c, raw);
     }
+  }
+
+  /** Keep `recent` strictly contiguous: a gap (e.g. a dropped Redis connection) resets it. */
+  private remember(room: MatchRoom, ball: BallMessage) {
+    const last = room.recent[room.recent.length - 1];
+    if (last && ball.seq <= last.seq) return;
+    if (last && ball.seq !== last.seq + 1) room.recent = [];
+    room.recent.push(ball);
+    if (room.recent.length > this.recentMax) room.recent.splice(0, room.recent.length - this.recentMax);
   }
 
   private send(c: Client, raw: string) {
@@ -146,12 +200,29 @@ export class Hub {
     ws.on('error', () => room.clients.delete(client));
 
     try {
+      const mem = room.recent;
+      const memLast = mem[mem.length - 1];
+      // Fast path: the whole gap is in memory. Everything below runs synchronously,
+      // so no live ball can slip in between and the buffer stays empty.
+      if (memLast && (since === null || mem[0].seq <= since + 1)) {
+        this.send(client, JSON.stringify({
+          type: 'hello', matchId, instanceId: this.instanceId, lastSeq: memLast.seq, replayFrom: since, score: memLast.score, serverTime: Date.now(),
+        }));
+        if (since !== null) {
+          for (let i = Math.max(0, since + 1 - mem[0].seq); i < mem.length; i++) this.send(client, JSON.stringify(mem[i]));
+          this.send(client, JSON.stringify({ type: 'replay_complete', matchId, lastSeq: Math.max(since, memLast.seq), source: 'memory' }));
+        }
+        const lastSent = since === null ? Number.MAX_SAFE_INTEGER : Math.max(since, memLast.seq);
+        for (const m of client.buffer) if (!(m.seq !== null && since !== null && m.seq <= lastSent)) this.send(client, m.raw);
+        return;
+      }
+
+      // Slow path: Postgres (gap older than the memory window, or a fresh instance).
       const latest = await getLatestBall(this.db, matchId);
       this.send(client, JSON.stringify({
         type: 'hello', matchId, instanceId: this.instanceId, lastSeq: latest?.seq ?? 0, replayFrom: since, score: latest?.score ?? null, serverTime: Date.now(),
       }));
 
-      // step 2: replay everything after `since`, in pages, in order
       let lastSent = since ?? Number.MAX_SAFE_INTEGER;
       if (since !== null) {
         let cursor = since;
@@ -162,10 +233,9 @@ export class Hub {
           if (page.length < REPLAY_PAGE || ws.readyState !== WebSocket.OPEN) break;
         }
         lastSent = cursor;
-        this.send(client, JSON.stringify({ type: 'replay_complete', matchId, lastSeq: lastSent }));
+        this.send(client, JSON.stringify({ type: 'replay_complete', matchId, lastSeq: lastSent, source: 'db' }));
       }
 
-      // step 3: flush what arrived meanwhile, skipping balls already replayed
       for (const m of client.buffer) {
         if (m.seq !== null && since !== null && m.seq <= lastSent) continue;
         this.send(client, m.raw);
