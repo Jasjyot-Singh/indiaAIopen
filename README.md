@@ -115,7 +115,7 @@ WebSocket message types:
 |---|---|---|---|
 | M1 | Auth, fan/admin roles enforced on the server | ✅ | `auth.test.ts`: role read from the DB, not the token; forged or elevated tokens rejected |
 | M2 | Sequenced balls, scoreboard correct to the ball | ✅ | `engine.test.ts` cross-checks the simulator against an independent scorecard over 300 random matches |
-| M3 | WS fan-out < 1 s, reconnect replay in order | ✅ | `ws.test.ts` (incl. a forced race during replay); live load test p99 113 ms; browser test: offline 6 s → 0 gaps, 0 duplicates |
+| M3 | WS fan-out < 1 s, reconnect replay in order | ✅ | `ws.test.ts` (incl. a forced race during replay); live load test p99 89 ms; browser test: offline 6 s → 0 gaps, 0 duplicates |
 | M4 | Predictions: lock at the first ball, one per over, 10/3 scoring, live leaderboard | ✅ | `predictions.test.ts` (incl. 10 parallel duplicates, racing the ball) |
 | M5 | Chat: realtime, 5 per 10 s, AI moderation 422 | ✅ | `chat.test.ts`; local tier blocks targeted threats even when the AI tier is rate-limited |
 | M6a | AI commentary per ball, never blocking, grounded | ✅ | number verifier + template fallback, `ai-unit.test.ts` |
@@ -135,9 +135,11 @@ Live, from India against the deployed app (2 Fly machines in Singapore, Upstash 
 
 ```
 load test: 50 clients -> https://krikbuzz-live-js.fly.dev | 30 s | 10 clients dropped for 5 s and reconnected with ?since=
-latency p50 87 ms · p95 111 ms · p99 113 ms · max 635 ms · within 1 s: 100%
+latency p50 74 ms · p95 87 ms · p99 89 ms · max 90 ms · within 1 s: 100%
 missed balls 0 · duplicates 0 · out of order 0
 ```
+
+The browser E2E (real Chrome) against the live URL passes 24/25. The one miss is the scripted chat-burst timing over the network; the live 429 was confirmed directly (five 201s, then 429).
 
 Local, 2 instances + Redis:
 
