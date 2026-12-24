@@ -62,9 +62,11 @@ export interface TestServer extends RunningServer {
   config: Config;
 }
 
-export async function startTestServer(opts: { llm?: Llm; store?: Store; seed?: number; config?: Record<string, string>; db?: Db } = {}): Promise<TestServer> {
+export async function startTestServer(
+  opts: { llm?: Llm; store?: Store; seed?: number; config?: Record<string, string>; db?: Db; recentBalls?: number; keepData?: boolean } = {},
+): Promise<TestServer> {
   const db = opts.db ?? (await testDb());
-  await resetDb(db);
+  if (!opts.keepData) await resetDb(db);
   const config = testConfig(opts.config);
   const running = await startServer(config, {
     db,
@@ -72,6 +74,7 @@ export async function startTestServer(opts: { llm?: Llm; store?: Store; seed?: n
     llm: opts.llm ?? disabledLlm,
     rng: seededRng(opts.seed ?? 42),
     quiet: true,
+    recentBalls: opts.recentBalls,
   });
   return Object.assign(running, { http: request(running.url), config });
 }

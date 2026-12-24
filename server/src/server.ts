@@ -20,6 +20,8 @@ export interface StartOptions {
   llm?: Llm;
   rng?: Rng;
   quiet?: boolean;
+  /** Balls kept in memory per match for instant replay (tests shrink it to exercise the DB path). */
+  recentBalls?: number;
 }
 
 export interface RunningServer {
@@ -60,7 +62,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   });
 
   const server = http.createServer();
-  const hub = new Hub(db, store, config.INSTANCE_ID, (m) => log(`[ws] ${m}`));
+  const hub = new Hub(db, store, config.INSTANCE_ID, (m) => log(`[ws] ${m}`), opts.recentBalls);
   const app = createApp({
     config, db, store, llm,
     auth: authMiddleware(db, config.JWT_SECRET),
@@ -76,6 +78,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
 
   await new Promise<void>((resolve) => server.listen(config.PORT, resolve));
   const port = (server.address() as AddressInfo).port;
+  await hub.warm(DEMO_MATCH_ID); // subscribed + recent balls preloaded before the first fan arrives
   await simulator.start();
   log(`[server] ${config.INSTANCE_ID} listening on :${port} (store=${store.kind}, llm=${llm.enabled ? 'on' : 'templates'})`);
 

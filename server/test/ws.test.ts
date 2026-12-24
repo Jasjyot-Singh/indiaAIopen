@@ -90,7 +90,7 @@ describe('reconnect replay race', () => {
         return typeof v === 'function' ? v.bind(target) : v;
       },
     }) as Db;
-    t = await startTestServer({ db: slow });
+    t = await startTestServer({ db: slow, recentBalls: 5 }); // tiny memory window: since=5 must use Postgres
   });
   afterAll(async () => {
     await t.close();
@@ -104,7 +104,60 @@ describe('reconnect replay race', () => {
     await bowl(t, 10);
     await c.waitFor((m) => m.type === 'ball' && m.seq === 30, 8000);
     await sleep(100);
+    expect(c.messages.find((m) => m.type === 'replay_complete').source).toBe('db');
     expect(c.balls().map((b) => b.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 6));
+    c.close();
+  });
+});
+
+describe('in-memory replay window', () => {
+  let t: TestServer;
+  beforeAll(async () => {
+    t = await startTestServer({ recentBalls: 10 });
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+
+  it('serves a recent gap from memory and an older one from Postgres, both contiguous', async () => {
+    await bowl(t, 25);
+    await sleep(50);
+    expect(t.hub.recentRange('demo')).toEqual([16, 25]);
+    const recent = await connectWs(t.url, 'matchId=demo&since=18');
+    const r1 = await recent.waitFor((m) => m.type === 'replay_complete');
+    expect(r1.source).toBe('memory');
+    expect(recent.balls().map((b) => b.seq)).toEqual([19, 20, 21, 22, 23, 24, 25]);
+    const old = await connectWs(t.url, 'matchId=demo&since=3');
+    const r2 = await old.waitFor((m) => m.type === 'replay_complete');
+    expect(r2.source).toBe('db');
+    expect(old.balls().map((b) => b.seq)).toEqual(Array.from({ length: 22 }, (_, i) => i + 4));
+    // both keep receiving live balls afterwards
+    await bowl(t, 1);
+    await recent.waitFor((m) => m.type === 'ball' && m.seq === 26);
+    await old.waitFor((m) => m.type === 'ball' && m.seq === 26);
+    recent.close();
+    old.close();
+  });
+
+  it('memory replay includes commentary that arrived after the ball', async () => {
+    const [b] = await bowl(t, 1);
+    await t.orchestrator.drain();
+    await sleep(50);
+    const c = await connectWs(t.url, `matchId=demo&since=${b.seq - 1}`);
+    await c.waitFor((m) => m.type === 'replay_complete');
+    expect(c.balls()[0].commentary).toEqual(expect.any(String));
+    c.close();
+  });
+
+  it('a restarted instance preloads recent balls from Postgres', async () => {
+    const last = (await bowl(t, 1))[0].seq;
+    await t.close();
+    t = await startTestServer({ recentBalls: 10, keepData: true });
+    expect(t.hub.recentRange('demo')).toEqual([last - 9, last]);
+    const c = await connectWs(t.url, `matchId=demo&since=${last - 3}`);
+    const done = await c.waitFor((m) => m.type === 'replay_complete');
+    expect(done.source).toBe('memory');
+    expect(c.balls().map((x) => x.seq)).toEqual([last - 2, last - 1, last]);
     c.close();
   });
 });
