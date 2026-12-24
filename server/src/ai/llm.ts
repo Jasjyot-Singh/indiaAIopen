@@ -77,7 +77,8 @@ export class HttpLlm implements Llm {
       throw new LlmUnavailable('rate budget exhausted');
     }
     const day = new Date().toISOString().slice(0, 10);
-    if ((await this.store.incr(`llm:day:${day}`)) > this.limits.daily) {
+    // Separate daily caps: commentary can never consume moderation's (free-tier) quota.
+    if ((await this.store.incr(`llm:day:${o.purpose === 'moderation' ? 'mod' : 'gen'}:${day}`)) > this.limits.daily) {
       this.s.shed++;
       throw new LlmUnavailable('daily budget exhausted');
     }
