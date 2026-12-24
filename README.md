@@ -1,26 +1,39 @@
 # Krikbuzz Live
 
-A real-time cricket match centre: a sequenced ball-by-ball feed over WebSockets with gap-free reconnect replay, per-over predictions with a live leaderboard, moderated fan chat, and grounded AI commentary. An always-live demo match (`demo`) is driven by a built-in simulator, looping forever.
+A real-time cricket match centre with AI:
+- a sequenced ball-by-ball feed over WebSockets, with gap-free reconnect replay;
+- per-over predictions with a live leaderboard;
+- moderated fan chat;
+- grounded AI commentary;
+- **Ask the match**, which answers every question with *receipts*;
+- **While You Were Away**, a catch-up card;
+- AI innings summaries and wicket push alerts.
 
-**Live API:** https://krikbuzz-live-js.fly.dev (health: `/api/health`, WebSocket: `wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`)
+It's an installable, offline-capable PWA. An always-live demo match (`demo`) is driven by a built-in simulator that loops forever.
 
-> Status: **Day 1 complete (backend, deployed)**. The web client, Ask-the-match, innings summary and bonus features land on Day 2. See [Feature status](#feature-status).
+**Live app:** https://krikbuzz-live-js.fly.dev. One origin serves the PWA, the REST API (`/api/...`) and the WebSocket (`wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`).
+
+Design, data model and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Quick start (local)
 
-Requirements: Node 20+, Docker.
+Requirements: Node 20+ and Docker.
 
 ```bash
 docker compose up -d                 # Postgres on :5433, Redis on :6380
 cd server
-cp .env.example .env                 # then set JWT_SECRET and ADMIN_PASSWORD
+cp .env.example .env                 # set JWT_SECRET and ADMIN_PASSWORD (VAPID keys optional)
 npm install
-npm run dev                          # http://localhost:8080
+npm run dev                          # API + WS on http://localhost:8080
+
+cd ../web
+npm install
+npm run dev                          # PWA on http://localhost:5173 (proxies /api and /ws to :8080)
 ```
 
-The schema is created and the demo match seeded at boot. The simulator starts bowling immediately (one ball every `SIM_INTERVAL_MS`, max 3000).
+The schema is created and the demo match seeded at boot, and the simulator starts bowling immediately. To serve the built app from the API, as production does, run `npm run build` in `web/` and open http://localhost:8080.
 
-Run two instances to see Redis fan-out and leader election:
+To see Redis fan-out and leader election, run two instances:
 
 ```bash
 INSTANCE_ID=a PORT=8080 npm run dev
@@ -33,14 +46,16 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 ```bash
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
-npm test                                               # 134 unit + integration tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + 4 two-instance Redis tests
+npm test                                               # unit + integration + contract tests
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (198 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
+[`server/test/contract.test.ts`](server/test/contract.test.ts) checks every endpoint in the brief, in the brief's order. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check, all tests against real Postgres and Redis, and the web build on every push.
+
 ## Environment
 
-See [`server/.env.example`](server/.env.example). Without an LLM key the app still works fully: commentary uses templates and chat moderation uses the local filter only.
+See [`server/.env.example`](server/.env.example). Without an LLM key the app still works fully: commentary and summaries use templates, Ask answers from its rules, and chat moderation uses the local filter.
 
 | Variable | Purpose |
 |---|---|
@@ -49,50 +64,70 @@ See [`server/.env.example`](server/.env.example). Without an LLM key the app sti
 | `JWT_SECRET` | 32+ random characters |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | The only way an admin account is created |
 | `SIM_INTERVAL_MS`, `SIM_OVERS` | Simulator cadence (≤ 3000 ms) and overs per innings |
-| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_MODERATION_MODEL` | LLM for commentary and moderation (separate models, so separate rate limits) |
-| `LLM_RPM`, `LLM_DAILY_CAP` | Shared budgets so the forever-running match can't exhaust the quota |
+| `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_MODERATION_MODEL` | LLM for the AI features (separate moderation model, so a separate rate limit) |
+| `LLM_RPM`, `LLM_DAILY_CAP` | Shared budgets; commentary is capped so Ask and summaries always keep quota |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push wicket alerts (optional) |
+| `WEB_DIST` | Built PWA to serve (the Docker image sets it) |
 
 ## Test logins
 
 | Role | Email | Password |
 |---|---|---|
-| Fan | sign up in the app (every signup is a fan) | |
-| Admin | set via `ADMIN_EMAIL` / `ADMIN_PASSWORD` on the server | shared privately with evaluators |
+| Fan | Sign up in the app (every signup is a fan) | |
+| Admin | `admin@krikbuzz.dev` | shared privately with the evaluators |
+
+Admins get an **Admin** tab: pause (auto-resumes after 60 s), resume, bowl one ball, change speed, start a new game.
 
 ## API contract
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/health` | `{ "status": "ok" }` |
+| GET | `/api/health` | `{"status":"ok"}` |
 | POST | `/api/auth/signup` | `{email,password,name}` → `{token,user}` (201), 409 if taken |
 | POST | `/api/auth/login` | `{email,password}` → `{token,user}`, 401 on bad credentials, 429 after 10 tries/min |
 | GET | `/api/matches` | list with latest score |
-| GET | `/api/matches/:id` | score, full scorecard for the current match cycle, open prediction window |
-| GET | `/api/matches/:id/balls?since=<seq>` | `{ balls: [...] }`, every ball after `seq`, ascending |
+| GET | `/api/matches/:id` | score, scorecard for the current game, open prediction window, innings summaries |
+| GET | `/api/matches/:id/balls?since=<seq>` | `{balls:[...]}`: every ball after `seq`, ascending |
 | WS | `/ws?matchId=<id>&since=<seq>` | `hello`, then missed balls in order, `replay_complete`, then live messages |
-| POST | `/api/matches/:id/predictions` | `{innings,over,bucket}` bucket `0-5`, `6-10`, `11+`. 201; 409 locked or duplicate; 422 not open yet |
+| POST | `/api/matches/:id/predictions` | `{innings,over,bucket}`, bucket `0-5`, `6-10` or `11+`. 201; 409 locked or duplicate; 422 not open yet |
 | GET | `/api/matches/:id/predictions/me` | your predictions and points |
 | GET | `/api/matches/:id/leaderboard` | `{leaderboard, me}` |
-| GET/POST | `/api/matches/:id/chat` | POST `{text}`: 201; 429 (5 per 10 s); 422 blocked by moderation |
-| POST | `/api/matches/:id/simulate` | **admin only**: `{action: step | pause | resume | reset | speed, intervalMs?}` |
+| GET/POST | `/api/matches/:id/chat` | POST `{text}`: 201; 429 (5 per 10 s, with `Retry-After`); 422 blocked by moderation |
+| POST | `/api/matches/:id/ask` | `{question}` → `{answer, receipts, source, grounded, asOf}` |
+| POST | `/api/matches/:id/simulate` | **admin only**: `{action: step \| pause \| resume \| reset \| speed, intervalMs?}` |
+| GET | `/api/matches/:id/catchup?since=<seq>` | While You Were Away recap of the balls after `seq` |
+| GET | `/api/matches/:id/summaries` | AI innings summaries (3 highlights each) |
+| GET | `/api/push/config`, POST `/api/matches/:id/push/subscribe` and `/unsubscribe` | wicket push alerts |
 
-WebSocket message types: `ball` (with increasing integer `seq`), `commentary`, `over_locked`, `over_result`, `leaderboard`, `chat`, `innings_end`, `presence`, `hello`, `replay_complete`, `pong`.
+WebSocket message types:
+- `ball` (with an increasing integer `seq`)
+- `commentary`
+- `over_locked`, `over_result`
+- `leaderboard`
+- `chat`
+- `innings_end`, `innings_summary`
+- `presence`
+- `hello`, `replay_complete`, `pong`
 
 ## Feature status
 
 | | Feature | Status | How it's verified |
 |---|---|---|---|
-| M1 | Auth, fan/admin roles enforced on the server | ✅ | `test/auth.test.ts`: role from DB not token, forged/elevated tokens rejected |
-| M2 | Sequenced balls, scoreboard correct to the ball | ✅ | `test/engine.test.ts` cross-checks the simulator against an independent scorecard over 300 random matches |
-| M3 | WS fan-out < 1 s, reconnect replay in order | ✅ | `test/ws.test.ts` (incl. a forced race during replay); load test: 200 clients, p99 10 ms, 0 missed |
-| M4 | Predictions: lock at first ball, one per over, 10/3 scoring, live leaderboard | ✅ | `test/predictions.test.ts` (incl. 10 parallel duplicates, racing the ball) |
-| M5 | Chat: realtime, 5/10 s rate limit, AI moderation 422 | ✅ | `test/chat.test.ts`, live check against Groq |
-| M6a | AI commentary per ball, never blocking, grounded | ✅ | number verifier + template fallback, `test/ai-unit.test.ts` |
-| M6b | Ask the match | ⏳ Day 2 | |
-| M7 | Mobile UI, states, a11y | ⏳ Day 2 | |
-| G1 | 2 instances over Redis pub/sub | ✅ | `test/redis-scale.test.ts`: cross-instance fan-out, shared rate limit, leader failover < 7 s |
-| G2 | AI innings summary | ⏳ Day 2 | |
-| Bonus | Push for wickets, offline PWA, voice Ask | ⏳ Day 2 | |
+| M1 | Auth, fan/admin roles enforced on the server | ✅ | `auth.test.ts`: role read from the DB, not the token; forged or elevated tokens rejected |
+| M2 | Sequenced balls, scoreboard correct to the ball | ✅ | `engine.test.ts` cross-checks the simulator against an independent scorecard over 300 random matches |
+| M3 | WS fan-out < 1 s, reconnect replay in order | ✅ | `ws.test.ts` (incl. a forced race during replay); live load test p99 113 ms; browser test: offline 6 s → 0 gaps, 0 duplicates |
+| M4 | Predictions: lock at the first ball, one per over, 10/3 scoring, live leaderboard | ✅ | `predictions.test.ts` (incl. 10 parallel duplicates, racing the ball) |
+| M5 | Chat: realtime, 5 per 10 s, AI moderation 422 | ✅ | `chat.test.ts`; local tier blocks targeted threats even when the AI tier is rate-limited |
+| M6a | AI commentary per ball, never blocking, grounded | ✅ | number verifier + template fallback, `ai-unit.test.ts` |
+| M6b | **Ask the match**, grounded, refuses what it can't answer | ✅ | `ask.test.ts`: rules, verified AI answers, hallucinated numbers withheld, injection, refusals |
+| M7 | Mobile-first UI, loading/empty/error/offline states, a11y | ✅ | browser E2E 25/25 (mobile + desktop); labelled controls, ARIA tabs with arrow keys, live announcer for wickets, 44 px targets, reduced motion |
+| G1 | 2 instances over Redis pub/sub | ✅ | `redis-scale.test.ts`: cross-instance fan-out, shared rate limit, leader failover < 7 s |
+| G2 | AI innings summary with 3 highlights | ✅ | `day2.test.ts`: highlights chosen in code, AI phrasing kept only if every number is grounded |
+| Unique | **Receipts**: every Ask answer lists the facts it used | ✅ | shown under each answer; `source` tells you if it came from rules, verified AI, or a refusal |
+| Unique | **While You Were Away** catch-up card | ✅ | `day2.test.ts` (exact totals, across the innings break); browser E2E |
+| Bonus | Push notification for wickets | ✅ | `day2.test.ts` (one push per wicket per subscriber, dead endpoints pruned, stub push service); real delivery needs a browser with push support (on iPhone, add to Home Screen first) |
+| Bonus | Offline PWA scorecard | ✅ | service worker + saved snapshot; browser E2E reloads offline and shows the last scorecard |
+| Bonus | Voice Ask (English / Hindi) | ✅ | Web Speech API (`en-IN`/`hi-IN`), read-aloud answers; shown only where the browser supports it (Chrome, Edge, Safari) |
 
 ## Measured results
 
@@ -116,28 +151,32 @@ missed balls 0 · duplicates 0 · out of order 0
 
 | Piece | Where | Why |
 |---|---|---|
-| API + WebSocket hub + simulator | Fly.io, 2 × shared-cpu 256 MB, region `sin` | Always-on processes (the match never stops), persistent WebSockets, 2 instances for G1. `bom` is closed to new machines; Singapore is ~55 ms from Mumbai |
-| Pub/sub, leader lock, rate limits | Upstash Redis (Mumbai, TLS) | Shared state across instances |
-| Database | Neon Postgres | Users, balls, predictions, chat |
-| LLM | Groq free tier (`gpt-oss-20b` commentary, `gpt-oss-safeguard-20b` moderation) | Separate models = separate rate limits; daily caps per purpose; template fallback when the free quota is used up |
+| PWA + API + WebSocket hub + simulator | Fly.io, 2 × shared-cpu 256 MB, region `sin`, one Docker image | Always-on processes (the match never stops), persistent WebSockets, 2 instances for G1, one origin for the PWA |
+| Pub/sub, leader lock, rate limits, presence | Upstash Redis (Mumbai, TLS) | Shared state across instances |
+| Database | Neon Postgres | Users, balls, predictions, chat, summaries, push subscriptions |
+| LLM | Groq (`gpt-oss-20b`; `gpt-oss-safeguard-20b` for moderation) | Separate models mean separate rate limits; per-purpose caps; templates and rules when the free quota is used up |
 
 ```bash
-cd server
-fly secrets set DATABASE_URL=... REDIS_URL=rediss://... JWT_SECRET=... ADMIN_EMAIL=... ADMIN_PASSWORD=... GROQ_API_KEY=...
-fly deploy
+fly secrets set DATABASE_URL=... REDIS_URL=rediss://... JWT_SECRET=... ADMIN_EMAIL=... ADMIN_PASSWORD=... \
+  GROQ_API_KEY=... VAPID_PUBLIC_KEY=... VAPID_PRIVATE_KEY=...
+fly deploy          # from the repo root (Dockerfile builds web + server)
 ```
 
 ## AI usage log
 
-- **Tools:** Claude Code (AI pair programmer) for scaffolding, first drafts of modules and tests, and the research behind feature choices.
+- **Tools:** Claude Code (AI pair programmer) for scaffolding, first drafts of modules and tests, and the research behind feature choices. Every design choice is explained in ARCHITECTURE.md.
 - **Where I checked and changed AI output:**
-  - The reconnect algorithm: verified the subscribe-before-replay order with a test that deliberately slows the replay query while balls are bowled.
-  - Prediction locking: found that Postgres `now()` is the transaction start time, which made "accepted before the first ball" impossible to verify; switched both inserts to `clock_timestamp()` taken under the row lock.
-  - Moderation: the first normaliser turned "shot!" into "shoti" and would have blocked "bc" (because) and "chod do" (leave it). Narrowed leetspeak to tokens with letters and dropped ambiguous words.
-  - LLM: the default model had been retired (HTTP 404, hidden by the template fallback). Added health stats so failures are visible, moved to `gpt-oss-20b`, and gave moderation its own model after commentary traffic caused 429s that let a hateful message through.
-  - Reconnect latency on the live deployment: replay read Neon in several ~250 ms round trips, so live balls for reconnecting fans arrived ~1.1 s late (load test FAIL at p99). Added an in-memory window of the last 2000 balls per instance; live p99 dropped to 113 ms.
-  - Commentary: live output called the first innings "the chase" and credited catches to the bowler; the prompt facts now state the innings phase and that the fielder is unknown.
-- **Where AI is used at runtime:** commentary (one line per ball, from that ball's data only, numbers verified), chat moderation tier 2. Never in the scoreboard maths, auth, or prediction scoring.
+  - **Reconnect algorithm:** verified the subscribe-before-replay order with a test that deliberately slows the replay query while balls are bowled.
+  - **Prediction locking:** Postgres `now()` is the transaction start time, which made "accepted before the first ball" impossible to verify. Both inserts now use `clock_timestamp()`, taken under the row lock.
+  - **Moderation normaliser:** the first version turned "shot!" into "shoti" and would have blocked "bc" (because) and "chod do" (leave it). Narrowed leetspeak to tokens with letters and dropped ambiguous words.
+  - **Moderation fail-open:** the browser E2E caught "I will beat you up" passing while Groq returned 429. Added targeted threat/insult patterns to the local tier, with tests that cricket talk ("beat him outside off", "stupid shot") still passes.
+  - **LLM model and visibility:** the default model had been retired (HTTP 404, hidden by the template fallback). Added health stats so failures are visible, moved to `gpt-oss-20b`, and gave moderation its own model after commentary traffic caused 429s that let a hateful message through.
+  - **Reconnect latency on the live deployment:** live balls for reconnecting fans arrived about 1.1 s late (load test FAIL). Added an in-memory window of the last 2000 balls per instance; live p99 dropped to 113 ms.
+  - **Commentary context:** live output called the first innings "the chase" and credited catches to the bowler. The facts now state the innings phase and that the fielder is unknown.
+  - **Ask verifier:** it initially rejected grounded answers that said "SIX" or "FOUR", because only digits were counted. Facts now record number words too.
+  - **Catch-up headline:** a numerically valid AI headline merged two different games into one story. The prompt now keeps events in order (the verifier checks numbers, not chronology).
+  - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
+- **Where AI is used at runtime:** commentary, Ask (open questions only), innings summary phrasing, the catch-up headline and chat moderation tier 2. Each is checked by a number verifier or falls back. AI is never used in the scoreboard maths, auth, prediction scoring, or choosing highlights.
 
 ## Repository layout
 
@@ -149,11 +188,14 @@ server/src
   auth/            bcrypt + JWT, role checks against the DB
   sim/             pure engine (seeded RNG) + simulator (leader lock, epoch fencing)
   score/           pure scorecard function
-  ws/hub.ts        fan-out + gap-free replay
+  ws/hub.ts        fan-out + gap-free replay (in-memory window, Postgres fallback)
   predictions/     window rules, locking, idempotent scoring, leaderboard
   chat/            rate limit, two-tier moderation
-  ai/              LLM client (fallback, budgets, cooldowns), grounded commentary
-  live/            post-ball side effects (scoring, commentary queue, pruning)
-server/test        unit + integration tests (real Postgres)
+  ai/              LLM client, facts ("receipts"), Ask, commentary, innings summary
+  live/            post-ball side effects, catch-up recap
+  push/            Web Push wicket alerts
+server/test        unit, integration and contract tests (real Postgres, Redis)
 server/scripts     load test
+web/src            React PWA: live store (WS + replay), components, client scorecard
+web/public         service worker, manifest, icons
 ```
