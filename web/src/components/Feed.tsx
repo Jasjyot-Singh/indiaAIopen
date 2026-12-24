@@ -27,8 +27,10 @@ const BallRow = memo(function BallRow({ b }: { b: Ball }) {
   const pending = !b.commentary;
   return (
     <li className={`ball-row kind-${c.kind}`}>
-      <span className="ob">{overBall(b)}</span>
-      <span className={`chip chip-${c.kind}`} aria-hidden="true">{c.label}</span>
+      <div className="ball-left">
+        <span className="ob">{overBall(b)}</span>
+        <span className={`chip chip-${c.kind}`} aria-hidden="true">{c.label}</span>
+      </div>
       <div className="ball-text">
         <p className={pending ? 'pending' : ''}>
           <span className="sr-only">{c.spoken}. </span>

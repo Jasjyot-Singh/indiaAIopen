@@ -116,6 +116,9 @@ export function Predict({ store, onSignIn }: { store: LiveStore; onSignIn: () =>
               aria-pressed={placed?.bucket === b}
               onClick={() => void place(b)}
             >
+              {placed?.bucket === b && (
+                <svg className="tick" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor" /><path d="M7 12.5l3.2 3L17 9" stroke="#fff" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              )}
               <span className="big">{b}</span>
               <span className="small">{busy === b ? 'Sending…' : hint}</span>
             </button>
@@ -152,6 +155,9 @@ export function Predict({ store, onSignIn }: { store: LiveStore; onSignIn: () =>
   );
 }
 
+const FAN_COLORS = ['#0891b2', '#7c3aed', '#db2777', '#ea580c', '#16a34a', '#2563eb', '#ca8a04'];
+const fanColor = (n: string) => FAN_COLORS[[...n].reduce((h, c) => h + c.charCodeAt(0), 0) % FAN_COLORS.length];
+
 const order = (b: Bucket) => ['0-5', '6-10', '11+'].indexOf(b);
 
 export function Leaderboard({ store }: { store: LiveStore }) {
@@ -187,7 +193,15 @@ export function Leaderboard({ store }: { store: LiveStore }) {
           <tbody>
             {rows.map((r) => (
               <tr key={r.userId} className={r.userId === user?.id ? 'me' : ''}>
-                <td>{r.rank}</td><th scope="row">{r.name}</th><td className="strong">{r.points}</td><td>{r.exact}</td>
+                <td><span className={`rank-n r${r.rank}`}>{r.rank}</span></td>
+                <th scope="row">
+                  <span className="fan">
+                    <span className="fan-av" style={{ background: fanColor(r.name) }} aria-hidden="true">{r.name.slice(0, 1).toUpperCase()}</span>
+                    {r.name}
+                    {r.userId === user?.id && <span className="you">You</span>}
+                  </span>
+                </th>
+                <td className="strong">{r.points}</td><td>{r.exact}</td>
               </tr>
             ))}
           </tbody>

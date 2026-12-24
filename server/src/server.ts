@@ -15,6 +15,7 @@ import { createApp } from './app.js';
 import type { Rng } from './sim/engine.js';
 import { PushService, type PushSender } from './push/service.js';
 import { AskCache } from './ai/ask.js';
+import { PlayerService } from './players/service.js';
 import { resolve } from 'node:path';
 import { ResilientStore, pgLease } from './infra/resilient.js';
 
@@ -80,6 +81,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     simulator: { matchId: DEMO_MATCH_ID, sim: simulator },
     push,
     askCache: new AskCache(),
+    players: new PlayerService(db, llm, store),
     webDist: config.WEB_DIST ?? resolve(process.cwd(), '../web/dist'),
     stats: () => ({ connections: hub.connectionCount }),
   });

@@ -36,3 +36,24 @@ export function timeAgo(ms: number): string {
 }
 
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** Open a player's profile from anywhere (scoreboard, scorecard, highlights, squads). */
+export const openPlayer = (name: string) => window.dispatchEvent(new CustomEvent<string>('kb:player', { detail: name }));
+export const onOpenPlayer = (fn: (name: string) => void) => {
+  const h = (e: Event) => fn((e as CustomEvent<string>).detail);
+  window.addEventListener('kb:player', h);
+  return () => window.removeEventListener('kb:player', h);
+};
+
+/** Squad metadata, mirroring server/src/sim/teams.ts (batting order; the last five bowl). */
+export const SQUADS: Array<{ team: string; short: string; players: string[] }> = [
+  { team: 'Mumbai Mavericks', short: 'MUM', players: ['Arjun Mehta', 'Rohan Iyer', 'Kabir Desai', 'Vikram Rao', 'Siddharth Nair', 'Aditya Kulkarni', 'Neel Patil', 'Harsh Joshi', 'Imran Sheikh', 'Dev Malhotra', 'Yash Thakur'] },
+  { team: 'Chennai Chargers', short: 'CHE', players: ['Karthik Raman', 'Pranav Subramaniam', 'Sai Krishnan', 'Vasanth Anand', 'Ashok Murali', 'Rahul Venkat', 'Gautham Iyengar', 'Naveen Selvam', 'Dinesh Balaji', 'Aravind Kumar', 'Suresh Pillai'] },
+];
+export function playerMeta(name: string) {
+  for (const s of SQUADS) {
+    const i = s.players.indexOf(name);
+    if (i >= 0) return { team: s.team, short: s.short, number: i + 1, role: (i >= 6 ? 'Bowler' : 'Batter') as 'Batter' | 'Bowler' };
+  }
+  return { team: '', short: '', number: 0, role: 'Batter' as const };
+}

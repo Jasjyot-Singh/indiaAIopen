@@ -12,6 +12,7 @@ import { CATCHUP_MAX_BALLS, buildCatchup, withAiHeadline } from '../live/catchup
 import type { InningsSummary } from '../ai/summary.js';
 import type { Db } from '../db/pool.js';
 import type { Llm } from '../ai/llm.js';
+import { findPlayer, type HighlightType } from '../players/stats.js';
 
 const MAX_BALLS_PAGE = 5000;
 
@@ -43,6 +44,14 @@ const pushBody = z.object({
     keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }),
   }),
 });
+const HIGHLIGHT_TYPES = ['six', 'four', 'wicket', 'milestone', 'winning'] as const;
+const highlightsQuery = z.object({
+  type: z.enum(['all', ...HIGHLIGHT_TYPES]).default('all'),
+  player: z.string().max(60).optional(),
+  cycle: z.coerce.number().int().min(1).optional(),
+  before: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
 const unsubscribeBody = z.object({ endpoint: z.string().max(1000) });
 
 const offline: Llm = { enabled: false, complete: async () => { throw new Error('off'); } };
@@ -68,7 +77,7 @@ function matchSummary(m: MatchRow) {
   return { id: m.id, title: m.title, teamA: m.team_a, teamB: m.team_b, status: m.status, oversPerInnings: m.overs_per_innings, lastSeq: m.last_seq };
 }
 
-export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator, push, askCache }: Deps) {
+export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator, push, askCache, players }: Deps) {
   const r = Router();
 
   const loadMatch = async (req: Request) => {
@@ -199,6 +208,53 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
     const m = await loadMatch(req);
     const q = parse(summariesQuery, req.query);
     res.json({ summaries: await listSummaries(db, m.id, { cycle: q.cycle, limit: q.cycle ? 2 : 6 }) });
+  });
+
+  // ---- Player profiles and the highlights reel (computed from stored balls; no video)
+  r.get('/:id/players', async (req, res) => {
+    const m = await loadMatch(req);
+    const data = await players.data(m.id);
+    res.json({
+      window: data.window,
+      players: [...data.profiles.values()].map((p) => ({
+        name: p.name, team: p.team, short: p.short, role: p.role, battingPosition: p.battingPosition,
+        batting: { innings: p.batting.innings, runs: p.batting.runs, strikeRate: p.batting.strikeRate, sixes: p.batting.sixes, highest: p.batting.highest },
+        bowling: { innings: p.bowling.innings, wickets: p.bowling.wickets, economy: p.bowling.economy, best: p.bowling.best },
+      })),
+    });
+  });
+
+  r.get('/:id/players/:name', async (req, res) => {
+    const m = await loadMatch(req);
+    const known = findPlayer(String(req.params.name));
+    if (!known) throw notFound('Player not found');
+    const data = await players.data(m.id);
+    const player = data.profiles.get(known.name)!;
+    res.json({
+      window: data.window,
+      player,
+      summary: await players.summary(m.id, known.name, data),
+      highlights: data.highlights.filter((h) => h.player === known.name).slice(0, 12),
+    });
+  });
+
+  r.get('/:id/highlights', async (req, res) => {
+    const m = await loadMatch(req);
+    const q = parse(highlightsQuery, req.query);
+    const who = q.player ? findPlayer(q.player) : null;
+    if (q.player && !who) throw notFound('Player not found');
+    const data = await players.data(m.id);
+    const list = data.highlights.filter(
+      (h) =>
+        (q.type === 'all' || h.type === (q.type as HighlightType)) &&
+        (!who || h.player === who.name) &&
+        (q.cycle === undefined || h.cycle === q.cycle) &&
+        (q.before === undefined || h.seq < q.before),
+    );
+    let end = Math.min(q.limit, list.length);
+    while (end < list.length && list[end].seq === list[end - 1].seq) end++; // keep a ball's highlights on one page (paging is by seq)
+    const page = list.slice(0, end);
+    res.json({ window: data.window, highlights: page, hasMore: list.length > page.length });
   });
 
   // ---- Web Push: wicket alerts

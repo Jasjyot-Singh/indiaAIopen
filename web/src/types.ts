@@ -163,3 +163,66 @@ export interface Catchup {
   source: 'ai' | 'template';
   summaries: InningsSummary[];
 }
+
+// ---- players and highlights
+export interface Shot { angle: number; distance: number; zone: string; basis: 'commentary' | 'derived' }
+
+export interface StatsWindow { fromCycle: number | null; toCycle: number | null; games: number; completeGames: number; balls: number; lastSeq: number }
+
+export interface PlayerRow {
+  name: string;
+  team: string;
+  short: string;
+  role: 'Batter' | 'Bowler';
+  battingPosition: number;
+  batting: { innings: number; runs: number; strikeRate: number; sixes: number; highest: { runs: number; notOut: boolean; cycle: number } | null };
+  bowling: { innings: number; wickets: number; economy: number | null; best: { wickets: number; runs: number; cycle: number } | null };
+}
+
+export interface BattingInnings { cycle: number; innings: number; runs: number; balls: number; fours: number; sixes: number; out: boolean; dismissal: string | null; live: boolean }
+export interface BowlingInnings { cycle: number; innings: number; legalBalls: number; runs: number; wickets: number }
+
+export interface PlayerProfile {
+  name: string;
+  team: string;
+  short: string;
+  role: 'Batter' | 'Bowler';
+  battingPosition: number;
+  games: number;
+  batting: {
+    innings: number; notOuts: number; runs: number; balls: number; average: number | null; strikeRate: number;
+    fours: number; sixes: number; highest: { runs: number; notOut: boolean; cycle: number } | null;
+    thirties: number; fifties: number; hundreds: number; ducks: number; dismissals: Record<string, number>; form: BattingInnings[];
+  };
+  bowling: {
+    innings: number; legalBalls: number; overs: string; runs: number; wickets: number; economy: number | null; average: number | null;
+    strikeRate: number | null; best: { wickets: number; runs: number; cycle: number } | null; threeFors: number; dots: number;
+    dotPct: number | null; foursConceded: number; sixesConceded: number; wides: number; noBalls: number; form: BowlingInnings[];
+  };
+  wagonWheel: Array<{ angle: number; distance: number; runs: number }>;
+}
+
+export type HighlightType = 'six' | 'four' | 'wicket' | 'milestone' | 'winning';
+
+export interface Highlight {
+  id: string;
+  type: HighlightType;
+  seq: number;
+  cycle: number;
+  innings: number;
+  overBall: string;
+  battingTeam: string;
+  batter: string;
+  bowler: string;
+  title: string;
+  commentary: string | null;
+  scoreAfter: string;
+  runsBat: number;
+  wicketType: string | null;
+  playerOut: string | null;
+  player: string;
+  shot: Shot | null;
+  ts: number;
+}
+
+export interface PlayerSummary { text: string; receipts: Receipt[]; source: 'ai' | 'template'; throughGame: number | null }

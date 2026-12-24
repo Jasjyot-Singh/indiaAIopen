@@ -3,6 +3,11 @@ import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import { computeScore, toBallLike } from '../score';
 import { SummaryCard } from './Feed';
+import { openPlayer } from '../ui';
+
+const Name = ({ n }: { n: string }) => (
+  <button className="link-btn plain" onClick={() => openPlayer(n)} aria-label={`${n}: open profile`}>{n}</button>
+);
 
 export function ScorecardView({ store }: { store: LiveStore }) {
   const balls = useLive(store, (s) => s.balls);
@@ -40,7 +45,7 @@ export function ScorecardView({ store }: { store: LiveStore }) {
                   {card.batters.filter((b) => b.balls > 0 || b.out).map((b) => (
                     <tr key={b.name}>
                       <th scope="row">
-                        {b.name}
+                        <Name n={b.name} />
                         <span className="dismissal">{b.out ? b.dismissal : 'not out'}</span>
                       </th>
                       <td className="strong">{b.runs}</td><td>{b.balls}</td><td>{b.fours}</td><td>{b.sixes}</td><td>{b.strikeRate.toFixed(1)}</td>
@@ -64,7 +69,7 @@ export function ScorecardView({ store }: { store: LiveStore }) {
                 <tbody>
                   {card.bowlers.map((b) => (
                     <tr key={b.name}>
-                      <th scope="row">{b.name}</th><td>{b.overs}</td><td>{b.runs}</td><td className="strong">{b.wickets}</td><td>{b.economy.toFixed(2)}</td>
+                      <th scope="row"><Name n={b.name} /></th><td>{b.overs}</td><td>{b.runs}</td><td className="strong">{b.wickets}</td><td>{b.economy.toFixed(2)}</td>
                     </tr>
                   ))}
                 </tbody>
