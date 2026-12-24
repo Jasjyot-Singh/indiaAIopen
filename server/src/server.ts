@@ -16,6 +16,7 @@ import type { Rng } from './sim/engine.js';
 import { PushService, type PushSender } from './push/service.js';
 import { AskCache } from './ai/ask.js';
 import { resolve } from 'node:path';
+import { ResilientStore, pgLease } from './infra/resilient.js';
 
 export interface StartOptions {
   db?: Db;
@@ -48,7 +49,9 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   await migrate(db);
   await seed(db, { oversPerInnings: config.SIM_OVERS, adminEmail: config.ADMIN_EMAIL, adminPassword: config.ADMIN_PASSWORD, log: (m) => log(`[seed] ${m}`) });
 
-  const store = opts.store ?? createStore(config.REDIS_URL);
+  // Redis, wrapped so an outage or exhausted quota degrades to Postgres/memory instead of taking the app down.
+  const lease = pgLease(db);
+  const store: Store = opts.store ?? (config.REDIS_URL ? new ResilientStore(createStore(config.REDIS_URL), lease.acquire, lease.release) : createStore());
   const llm = opts.llm ?? createLlm(config, store);
   const predictions = new PredictionService(db);
   const chat = new ChatService(db, store, llm);

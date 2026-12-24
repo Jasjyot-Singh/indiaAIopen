@@ -75,7 +75,7 @@ export function createApp(deps: Deps) {
       status: db && store ? 'ok' : 'degraded',
       instanceId: deps.config.INSTANCE_ID,
       db,
-      store: { kind: deps.store.kind, ok: store },
+      store: { kind: deps.store.kind, ok: store, degraded: (deps.store as { degraded?: boolean }).degraded ?? false },
       llm: { enabled: deps.llm.enabled, ...deps.llm.stats?.() },
       simulator: deps.simulator ? { leader: deps.simulator.sim.isLeader, running: deps.simulator.sim.isRunning, intervalMs: deps.simulator.sim.interval } : null,
       ...deps.stats?.(),

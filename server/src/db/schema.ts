@@ -101,4 +101,11 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS push_match_idx ON push_subscriptions (match_id);
+
+-- Leader-election fallback while Redis is unavailable (see infra/resilient.ts)
+CREATE TABLE IF NOT EXISTS leases (
+  key        TEXT PRIMARY KEY,
+  owner      TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
 `;

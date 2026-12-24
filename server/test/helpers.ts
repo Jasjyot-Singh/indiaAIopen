@@ -38,7 +38,7 @@ export async function testDb(): Promise<Db> {
 }
 
 export async function resetDb(db: Db) {
-  await db.query('TRUNCATE users, matches, balls, predictions, chat_messages, innings_summaries, push_subscriptions RESTART IDENTITY CASCADE');
+  await db.query('TRUNCATE users, matches, balls, predictions, chat_messages, innings_summaries, push_subscriptions, leases RESTART IDENTITY CASCADE');
 }
 
 /** An LLM stand-in. `reply` decides the response for each call. */

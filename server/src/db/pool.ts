@@ -24,9 +24,17 @@ export function createPool(connectionString: string): Db {
   return pool;
 }
 
+/**
+ * Applies the idempotent schema. Instances boot together (rolling deploys, two machines), and
+ * concurrent CREATE ... IF NOT EXISTS can still collide in Postgres, so migrations run one at a
+ * time under a transaction-scoped advisory lock (safe through a transaction-mode pooler).
+ */
 export async function migrate(db: Db): Promise<void> {
-  await db.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
-  await db.query(SCHEMA_SQL);
+  await withTx(db, async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock(727274)');
+    await c.query('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+    await c.query(SCHEMA_SQL);
+  });
 }
 
 export async function withTx<T>(db: Db, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {

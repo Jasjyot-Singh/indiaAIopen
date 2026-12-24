@@ -47,7 +47,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (198 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (202 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -122,6 +122,7 @@ WebSocket message types:
 | M6b | **Ask the match**, grounded, refuses what it can't answer | ✅ | `ask.test.ts`: rules, verified AI answers, hallucinated numbers withheld, injection, refusals |
 | M7 | Mobile-first UI, loading/empty/error/offline states, a11y | ✅ | browser E2E 25/25 (mobile + desktop); labelled controls, ARIA tabs with arrow keys, live announcer for wickets, 44 px targets, reduced motion |
 | G1 | 2 instances over Redis pub/sub | ✅ | `redis-scale.test.ts`: cross-instance fan-out, shared rate limit, leader failover < 7 s |
+| Resilience | Keeps running if Redis is down or over its free quota | ✅ | `resilience.test.ts` (dead Redis stub: Postgres lease leader, Postgres backstop to the other instance, gap fill, concurrent migrations); real chaos test below |
 | G2 | AI innings summary with 3 highlights | ✅ | `day2.test.ts`: highlights chosen in code, AI phrasing kept only if every number is grounded |
 | Unique | **Receipts**: every Ask answer lists the facts it used | ✅ | shown under each answer; `source` tells you if it came from rules, verified AI, or a refusal |
 | Unique | **While You Were Away** catch-up card | ✅ | `day2.test.ts` (exact totals, across the innings break); browser E2E |
@@ -147,6 +148,14 @@ Local, 2 instances + Redis:
 load test: 200 clients -> :8080, :8081 | 20 s | 20 clients dropped for 5 s and reconnected with ?since=
 latency p50 3 ms · p95 6 ms · p99 10 ms · max 11 ms · within 1 s: 100%
 missed balls 0 · duplicates 0 · out of order 0
+```
+
+Chaos, local, 2 instances: real Redis stopped at t=10 s and restarted at t=25 s, while one fan per instance watched:
+
+```
+A :8080: 42 balls, gaps 0, duplicates 0, max latency 966 ms
+B :8081: 42 balls, gaps 0, duplicates 0, max latency 3025 ms (the second Redis died; 1 s Postgres polling)
+one leader throughout · both report degraded during the outage and recover when Redis returns
 ```
 
 ## Deployment
@@ -177,6 +186,8 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Commentary context:** live output called the first innings "the chase" and credited catches to the bowler. The facts now state the innings phase and that the fielder is unknown.
   - **Ask verifier:** it initially rejected grounded answers that said "SIX" or "FOUR", because only digits were counted. Facts now record number words too.
   - **Catch-up headline:** a numerically valid AI headline merged two different games into one story. The prompt now keeps events in order (the verifier checks numbers, not chronology).
+  - **Redis outage (chaos test):** with real Redis stopped mid-match, the first version kept both instances up but one fan per instance missed a ball published during the resubscribe, and the follower lagged ~7 s. Added a seq gap fill from Postgres in the hub and 1 s polling while degraded: re-run gave 0 gaps, 0 duplicates.
+  - **Migration race:** booting two instances at once crashed one (`duplicate key … pg_type_typname_nsp_index`, concurrent `CREATE TABLE`). Migrations now run in one transaction under a Postgres advisory lock, with a test that runs three at once.
   - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
 - **Where AI is used at runtime:** commentary, Ask (open questions only), innings summary phrasing, the catch-up headline and chat moderation tier 2. Each is checked by a number verifier or falls back. AI is never used in the scoreboard maths, auth, prediction scoring, or choosing highlights.
 
