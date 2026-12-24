@@ -104,7 +104,9 @@ export function buildCatchup(since: number, balls: BallMessage[], truncated: boo
 }
 
 const SYSTEM = `Write ONE punchy headline (max 14 words) telling a cricket fan what they missed, from the RECAP JSON only.
-Every number must appear in the RECAP, as digits. No invented details. Return only the headline.`;
+The bullets are in chronological order and may span an innings break or a new game: never merge events from different
+innings or games into one storyline, and prefer the most recent state. A team batting first can only win "by runs";
+copy any result exactly as written. Every number must appear in the RECAP, as digits. No invented details. Return only the headline.`;
 
 export async function withAiHeadline(c: Omit<Catchup, 'source'>, llm: Llm): Promise<Catchup> {
   if (!llm.enabled || c.ballsMissed < 12) return { ...c, source: 'template' };

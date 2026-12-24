@@ -49,6 +49,16 @@ const ABUSE_TOKENS = new Set(
 // Long, distinctive stems also matched inside the de-spaced string ("m a d a r c h o d", "fuckinghell").
 const ABUSE_STEMS = ['fuck', 'madarchod', 'behenchod', 'bhenchod', 'bhosdike', 'chutiya', 'chotiya'].map((w) => w.replace(/([a-z])\1+/g, '$1'));
 const HATE_PHRASES = ['go back to pakistan', 'kil yourself', 'kys', 'i wil kil you', 'hope you die'];
+// Threats and insults AIMED AT A PERSON (text is normalised: "kill" -> "kil", "you're" -> "you re").
+// Targeting is required so cricket talk passes: "stupid shot", "beat him outside off".
+const THREAT_PATTERNS = [
+  /\b(kil|beat|hurt|stab|shoot|murder|slap|punch|thrash)\s+(you|u|ya|yourself|urself)\b/,
+  /\b(kil|stab|shoot|murder)\s+(him|her|them)\b/,
+  /\b(you|u|he|she|they)\s+(should|wil|gona|deserve to|better)\s+die\b/,
+  /\bhope\s+(you|u|he|she|they)\s+(die|get hurt|get injured)\b/,
+  /\bbreak\s+(your|ur|his|her)\s+(legs?|neck|head|face|bones?|teth)\b/,
+];
+const INSULT_PATTERN = /\b(you|u|ur|your)\s+(are\s+|r\s+|re\s+)?(such\s+)?(an?\s+|so\s+)?(idiot|moron|stupid|loser|dumb|pathetic|clown|imbecile|bufon|ugly|worthles)\b/;
 
 export function localModeration(text: string): ModerationResult {
   const norm = normalise(text);
@@ -58,6 +68,8 @@ export function localModeration(text: string): ModerationResult {
   if (ABUSE_STEMS.some((s) => squashed.includes(s))) return { allowed: false, reason: 'abuse', tier: 'local' };
   const spaced = ` ${norm} `;
   if (HATE_PHRASES.some((p) => spaced.includes(` ${p.replace(/([a-z])\1+/g, '$1')} `))) return { allowed: false, reason: 'threat', tier: 'local' };
+  if (THREAT_PATTERNS.some((re) => re.test(norm))) return { allowed: false, reason: 'threat', tier: 'local' };
+  if (INSULT_PATTERN.test(norm)) return { allowed: false, reason: 'abuse', tier: 'local' };
   return { allowed: true };
 }
 
