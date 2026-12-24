@@ -69,6 +69,17 @@ export class HttpLlm implements Llm {
 
   async complete(o: CompleteOptions): Promise<string> {
     if (!this.enabled) throw new LlmUnavailable('no provider configured');
+    const day = new Date().toISOString().slice(0, 10);
+    // Commentary is the lowest priority: it may use at most half the generation rate and 60% of
+    // the daily generation cap, so fans' Ask questions and innings summaries always have quota left.
+    // Checked first, so shed commentary doesn't consume the shared budget.
+    if (o.purpose === 'commentary') {
+      const c = await this.store.hitRateLimit('llm:rpm:commentary', Math.max(1, Math.floor(this.limits.rpm * 0.35)), 60_000);
+      if (!c.allowed || (await this.store.incr(`llm:day:commentary:${day}`)) > Math.floor(this.limits.daily * 0.6)) {
+        this.s.shed++;
+        throw new LlmUnavailable('commentary budget exhausted');
+      }
+    }
     // Moderation keeps a reserved share of the per-minute budget.
     const rpm = o.purpose === 'moderation' ? this.limits.rpm : Math.max(1, Math.floor(this.limits.rpm * 0.7));
     const rl = await this.store.hitRateLimit(`llm:rpm:${o.purpose === 'moderation' ? 'mod' : 'gen'}`, rpm, 60_000);
@@ -76,7 +87,6 @@ export class HttpLlm implements Llm {
       this.s.shed++;
       throw new LlmUnavailable('rate budget exhausted');
     }
-    const day = new Date().toISOString().slice(0, 10);
     // Separate daily caps: commentary can never consume moderation's (free-tier) quota.
     if ((await this.store.incr(`llm:day:${o.purpose === 'moderation' ? 'mod' : 'gen'}:${day}`)) > this.limits.daily) {
       this.s.shed++;

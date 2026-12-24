@@ -29,6 +29,12 @@ const schema = z.object({
   LLM_RPM: z.coerce.number().int().positive().default(28),
   LLM_DAILY_CAP: z.coerce.number().int().positive().default(10000),
   INSTANCE_ID: z.string().optional(),
+  // Web Push (wicket alerts). Optional: without keys the feature reports itself disabled.
+  VAPID_PUBLIC_KEY: z.string().optional().transform((v) => v || undefined),
+  VAPID_PRIVATE_KEY: z.string().optional().transform((v) => v || undefined),
+  VAPID_SUBJECT: z.string().default('https://krikbuzz-live-js.fly.dev'),
+  // Built web client to serve from the same origin (optional; the API works without it).
+  WEB_DIST: z.string().optional(),
 });
 
 export type Config = z.infer<typeof schema> & { INSTANCE_ID: string; corsOrigins: string[] };

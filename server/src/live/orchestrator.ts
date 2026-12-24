@@ -1,9 +1,12 @@
 import type { Db } from '../db/pool.js';
 import type { Store } from '../infra/store.js';
 import type { Llm } from '../ai/llm.js';
-import type { BallMessage } from '../matches/repo.js';
+import { getInningsBalls, type BallMessage } from '../matches/repo.js';
 import type { PredictionService } from '../predictions/service.js';
+import type { PushService } from '../push/service.js';
 import { generateCommentary } from '../ai/commentary.js';
+import { buildInnings } from '../ai/facts.js';
+import { generateSummary, type InningsSummary } from '../ai/summary.js';
 import { channelFor, presenceKey } from '../ws/channels.js';
 import { predictionWindow } from '../predictions/rules.js';
 
@@ -18,6 +21,7 @@ const COMMENTARY_MAX_QUEUE = 4;
 export class LiveOrchestrator {
   private queue: BallMessage[] = [];
   private active = 0;
+  private background = new Set<Promise<unknown>>();
 
   constructor(
     private db: Db,
@@ -26,7 +30,14 @@ export class LiveOrchestrator {
     private predictions: PredictionService,
     private oversPerInnings: number,
     private log: (m: string) => void = (m) => console.log(`[live] ${m}`),
+    private push?: PushService,
   ) {}
+
+  /** Fire-and-forget work that must never delay the next ball, but that tests can await. */
+  private track(p: Promise<unknown>, what: string) {
+    const t = p.catch((err) => this.log(`${what} failed: ${(err as Error).message}`)).finally(() => this.background.delete(t));
+    this.background.add(t);
+  }
 
   private publish(matchId: string, msg: object) {
     return this.store.publish(channelFor(matchId), JSON.stringify(msg));
@@ -35,6 +46,7 @@ export class LiveOrchestrator {
   async onBall(ball: BallMessage, events: string[]): Promise<void> {
     this.enqueueCommentary(ball);
     const { matchId, cycle, innings, over } = ball;
+    if (ball.wicket && this.push?.enabled) this.track(this.push.notifyWicket(ball), 'wicket push');
 
     if (events.includes('over_start')) {
       await this.publish(matchId, {
@@ -54,6 +66,7 @@ export class LiveOrchestrator {
 
     if (events.includes('innings_end')) {
       await this.publish(matchId, { type: 'innings_end', matchId, cycle, innings, score: ball.score });
+      this.track(this.summarise(ball), 'innings summary');
     }
 
     if (events.includes('match_start')) {
@@ -64,6 +77,21 @@ export class LiveOrchestrator {
 
   async onReset(matchId: string, oldCycle: number) {
     await this.predictions.voidCycle(matchId, oldCycle);
+  }
+
+  // ---- G2 innings summary: written once (leader), stored, then pushed to every fan
+
+  private async summarise(last: BallMessage): Promise<InningsSummary | null> {
+    const inn = buildInnings(last.innings, await getInningsBalls(this.db, last.matchId, last.cycle, last.innings));
+    if (!inn) return null;
+    const watching = this.llm.enabled ? (await this.store.getPresence(presenceKey(last.matchId))) > 0 : false;
+    const summary = await generateSummary(inn, last.score, last.cycle, this.llm, { useLlm: watching });
+    const res = await this.db.query(
+      'INSERT INTO innings_summaries (match_id, cycle, innings, summary) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+      [last.matchId, last.cycle, last.innings, JSON.stringify(summary)],
+    );
+    if (res.rowCount) await this.publish(last.matchId, { type: 'innings_summary', matchId: last.matchId, summary });
+    return summary;
   }
 
   // ---- commentary: bounded queue, never blocks the feed, sheds load to templates
@@ -103,6 +131,6 @@ export class LiveOrchestrator {
   /** For tests: wait until queued commentary is done. */
   async drain(timeoutMs = 5000) {
     const until = Date.now() + timeoutMs;
-    while ((this.active > 0 || this.queue.length > 0) && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+    while ((this.active > 0 || this.queue.length > 0 || this.background.size > 0) && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
   }
 }

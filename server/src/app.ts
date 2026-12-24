@@ -1,4 +1,6 @@
 import express from 'express';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import cors from 'cors';
 import helmet from 'helmet';
 import type { Config } from './config.js';
@@ -8,6 +10,8 @@ import type { Llm } from './ai/llm.js';
 import type { Simulator } from './sim/simulator.js';
 import type { PredictionService } from './predictions/service.js';
 import type { ChatService } from './chat/service.js';
+import type { PushService } from './push/service.js';
+import type { AskCache } from './ai/ask.js';
 import { authMiddleware } from './auth/auth.js';
 import { errorHandler, notFoundHandler } from './http/errors.js';
 import { authRoutes } from './routes/auth.js';
@@ -22,6 +26,9 @@ export interface Deps {
   predictions: PredictionService;
   chat: ChatService;
   simulator?: { matchId: string; sim: Simulator };
+  push?: PushService;
+  askCache: AskCache;
+  webDist?: string;
   stats?: () => Record<string, unknown>;
 }
 
@@ -30,7 +37,22 @@ export function createApp(deps: Deps) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // behind Fly/Railway proxy: req.ip is the client's IP
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'", 'ws:', 'wss:'],
+          workerSrc: ["'self'"],
+          manifestSrc: ["'self'"],
+          upgradeInsecureRequests: deps.config.NODE_ENV === 'production' ? [] : null,
+        },
+      },
+    }),
+  );
   app.use(
     cors({
       origin: (origin, cb) => cb(null, !origin || deps.config.corsOrigins.includes('*') || deps.config.corsOrigins.includes(origin)),
@@ -60,8 +82,30 @@ export function createApp(deps: Deps) {
     });
   });
 
+  app.get('/api/push/config', (_req, res) => {
+    res.json({ enabled: !!deps.push?.enabled, publicKey: deps.push?.publicKey ?? null });
+  });
+
   app.use('/api/auth', authRoutes(deps));
   app.use('/api/matches', matchRoutes(deps));
+
+  // The PWA, served from the same origin as the API and WebSocket (no CORS, one link).
+  const dist = deps.webDist;
+  if (dist && existsSync(join(dist, 'index.html'))) {
+    app.use(
+      express.static(dist, {
+        index: false,
+        setHeaders(res, path) {
+          // Hashed build assets never change; everything else (index.html, sw.js, manifest) must revalidate.
+          res.setHeader('Cache-Control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache');
+        },
+      }),
+    );
+    app.get(/^\/(?!api(\/|$)|ws(\/|$)).*/, (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(join(dist, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

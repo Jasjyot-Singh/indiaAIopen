@@ -6,6 +6,7 @@ import { MemoryStore, type Store } from '../src/infra/store.js';
 import { startServer, type RunningServer } from '../src/server.js';
 import { seededRng } from '../src/sim/engine.js';
 import type { CompleteOptions, Llm } from '../src/ai/llm.js';
+import type { PushSender } from '../src/push/service.js';
 
 export const TEST_DB_URL = process.env.TEST_DATABASE_URL ?? 'postgres://krikbuzz:krikbuzz@localhost:5433/krikbuzz_test';
 export const ADMIN = { email: 'admin@test.dev', password: 'AdminPass@123' };
@@ -37,7 +38,7 @@ export async function testDb(): Promise<Db> {
 }
 
 export async function resetDb(db: Db) {
-  await db.query('TRUNCATE users, matches, balls, predictions, chat_messages RESTART IDENTITY CASCADE');
+  await db.query('TRUNCATE users, matches, balls, predictions, chat_messages, innings_summaries, push_subscriptions RESTART IDENTITY CASCADE');
 }
 
 /** An LLM stand-in. `reply` decides the response for each call. */
@@ -63,7 +64,7 @@ export interface TestServer extends RunningServer {
 }
 
 export async function startTestServer(
-  opts: { llm?: Llm; store?: Store; seed?: number; config?: Record<string, string>; db?: Db; recentBalls?: number; keepData?: boolean } = {},
+  opts: { llm?: Llm; store?: Store; seed?: number; config?: Record<string, string>; db?: Db; recentBalls?: number; keepData?: boolean; pushSender?: PushSender } = {},
 ): Promise<TestServer> {
   const db = opts.db ?? (await testDb());
   if (!opts.keepData) await resetDb(db);
@@ -75,6 +76,7 @@ export async function startTestServer(
     rng: seededRng(opts.seed ?? 42),
     quiet: true,
     recentBalls: opts.recentBalls,
+    pushSender: opts.pushSender,
   });
   return Object.assign(running, { http: request(running.url), config });
 }

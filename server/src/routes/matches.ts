@@ -6,6 +6,12 @@ import { getBallsSince, getInningsBalls, getLatestBall, getMatch, listMatches, t
 import { computeScore } from '../score/compute.js';
 import { predictionWindow, BUCKETS } from '../predictions/rules.js';
 import { CHAT_MAX_LEN } from '../chat/service.js';
+import { loadContext } from '../ai/facts.js';
+import { ASK_MAX_LEN, askMatch } from '../ai/ask.js';
+import { CATCHUP_MAX_BALLS, buildCatchup, withAiHeadline } from '../live/catchup.js';
+import type { InningsSummary } from '../ai/summary.js';
+import type { Db } from '../db/pool.js';
+import type { Llm } from '../ai/llm.js';
 
 const MAX_BALLS_PAGE = 5000;
 
@@ -23,6 +29,33 @@ const chatQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   before: z.coerce.number().int().positive().optional(),
 });
+const askBody = z.object({
+  question: z
+    .string({ required_error: 'question is required', invalid_type_error: 'question must be a string' })
+    .transform((v) => v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(1, 'question is required').max(ASK_MAX_LEN, `question must be at most ${ASK_MAX_LEN} characters`)),
+});
+const catchupQuery = z.object({ since: z.coerce.number({ invalid_type_error: 'since must be an integer' }).int('since must be an integer').min(0, 'since must be >= 0') });
+const summariesQuery = z.object({ cycle: z.coerce.number().int().min(1).optional() });
+const pushBody = z.object({
+  subscription: z.object({
+    endpoint: z.string().url().max(1000).refine((u) => u.startsWith('https://'), 'endpoint must be https'),
+    keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }),
+  }),
+});
+const unsubscribeBody = z.object({ endpoint: z.string().max(1000) });
+
+const offline: Llm = { enabled: false, complete: async () => { throw new Error('off'); } };
+
+export async function listSummaries(db: Db, matchId: string, opts: { cycle?: number; limit?: number } = {}): Promise<InningsSummary[]> {
+  const { rows } = await db.query<{ summary: InningsSummary }>(
+    `SELECT summary FROM innings_summaries WHERE match_id = $1 AND ($2::int IS NULL OR cycle = $2)
+     ORDER BY cycle DESC, innings DESC LIMIT $3`,
+    [matchId, opts.cycle ?? null, opts.limit ?? 4],
+  );
+  return rows.map((r) => r.summary);
+}
+
 const simulateBody = z.discriminatedUnion('action', [
   z.object({ action: z.literal('pause') }),
   z.object({ action: z.literal('resume') }),
@@ -35,7 +68,7 @@ function matchSummary(m: MatchRow) {
   return { id: m.id, title: m.title, teamA: m.team_a, teamB: m.team_b, status: m.status, oversPerInnings: m.overs_per_innings, lastSeq: m.last_seq };
 }
 
-export function matchRoutes({ db, auth, predictions, chat, simulator }: Deps) {
+export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator, push, askCache }: Deps) {
   const r = Router();
 
   const loadMatch = async (req: Request) => {
@@ -65,6 +98,7 @@ export function matchRoutes({ db, auth, predictions, chat, simulator }: Deps) {
         innings: [inn1, inn2].filter((b) => b.length).map((balls) => ({ battingTeam: balls[0].battingTeam, ...computeScore(balls.map(toBallLike)) })),
       },
       predictionWindow: predictionWindow(m),
+      summaries: await listSummaries(db, m.id, { cycle }),
     });
   });
 
@@ -112,6 +146,76 @@ export function matchRoutes({ db, auth, predictions, chat, simulator }: Deps) {
       if (err instanceof HttpError && err.status === 429) res.setHeader('Retry-After', String(Math.ceil(Number(err.details?.retryAfterMs ?? 1000) / 1000)));
       throw err;
     }
+  });
+
+  // ---- AI: Ask the match (with receipts)
+  r.post('/:id/ask', auth.optionalAuth, async (req, res) => {
+    const m = await loadMatch(req);
+    const { question } = parse(askBody, req.body);
+    const who = req.user ? `u:${req.user.id}` : `ip:${req.ip}`;
+    const rl = await store.hitRateLimit(`rl:ask:${who}`, req.user ? 12 : 30, 60_000);
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(Math.ceil(rl.retryAfterMs / 1000)));
+      throw new HttpError(429, 'rate_limited', 'Too many questions, try again in a moment', { retryAfterMs: rl.retryAfterMs });
+    }
+    const ctx = await loadContext(db, m.id);
+    if (!ctx) throw notFound('Match not found');
+    const key = askCache.key(m.id, ctx.latest?.seq ?? 0, question);
+    let result = askCache.get(key);
+    if (!result) {
+      result = await askMatch(ctx, question, llm);
+      askCache.set(key, result);
+    }
+    res.json(result);
+  });
+
+  // ---- "While You Were Away"
+  r.get('/:id/catchup', async (req, res) => {
+    const m = await loadMatch(req);
+    const { since } = parse(catchupQuery, req.query);
+    const truncated = m.last_seq - since > CATCHUP_MAX_BALLS;
+    const from = truncated ? m.last_seq - CATCHUP_MAX_BALLS : since;
+    const [balls, beforeRows] = await Promise.all([
+      since >= m.last_seq ? Promise.resolve([]) : getBallsSince(db, m.id, from, CATCHUP_MAX_BALLS),
+      since > 0 ? getBallsSince(db, m.id, since - 1, 1) : Promise.resolve([]),
+    ]);
+    const before = beforeRows[0]?.seq === since ? beforeRows[0] : null;
+    const draft = buildCatchup(since, balls, truncated, before);
+    // An AI headline is a nice-to-have: cap it globally so a return-to-app storm can't eat the LLM budget.
+    const aiOk = draft.ballsMissed >= 12 && (await store.hitRateLimit('rl:catchup-ai', 6, 60_000)).allowed;
+    const catchup = await withAiHeadline(draft, aiOk ? llm : offline);
+    const ended = [...new Set(balls.filter((b) => b.events.includes('innings_end')).map((b) => `${b.cycle}:${b.innings}`))].slice(-4);
+    const summaries: InningsSummary[] = [];
+    for (const k of ended) {
+      const [cycle, innings] = k.split(':').map(Number);
+      const { rows } = await db.query<{ summary: InningsSummary }>('SELECT summary FROM innings_summaries WHERE match_id = $1 AND cycle = $2 AND innings = $3', [m.id, cycle, innings]);
+      if (rows[0]) summaries.push(rows[0].summary);
+    }
+    res.json({ ...catchup, summaries });
+  });
+
+  // ---- G2: innings summaries
+  r.get('/:id/summaries', async (req, res) => {
+    const m = await loadMatch(req);
+    const q = parse(summariesQuery, req.query);
+    res.json({ summaries: await listSummaries(db, m.id, { cycle: q.cycle, limit: q.cycle ? 2 : 6 }) });
+  });
+
+  // ---- Web Push: wicket alerts
+  r.post('/:id/push/subscribe', auth.optionalAuth, async (req, res) => {
+    const m = await loadMatch(req);
+    if (!push?.enabled) throw new HttpError(503, 'push_disabled', 'Push notifications are not configured on this server');
+    const rl = await store.hitRateLimit(`rl:push:${req.ip}`, 20, 60_000);
+    if (!rl.allowed) throw new HttpError(429, 'rate_limited', 'Too many requests', { retryAfterMs: rl.retryAfterMs });
+    const { subscription } = parse(pushBody, req.body);
+    await push.subscribe(m.id, subscription, req.user?.id ?? null);
+    res.status(201).json({ ok: true });
+  });
+
+  r.post('/:id/push/unsubscribe', async (req, res) => {
+    await loadMatch(req);
+    const { endpoint } = parse(unsubscribeBody, req.body);
+    res.json({ removed: push ? await push.unsubscribe(endpoint) : false });
   });
 
   // ---- admin

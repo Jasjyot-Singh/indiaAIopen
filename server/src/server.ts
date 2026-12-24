@@ -13,6 +13,9 @@ import { LiveOrchestrator } from './live/orchestrator.js';
 import { Hub } from './ws/hub.js';
 import { createApp } from './app.js';
 import type { Rng } from './sim/engine.js';
+import { PushService, type PushSender } from './push/service.js';
+import { AskCache } from './ai/ask.js';
+import { resolve } from 'node:path';
 
 export interface StartOptions {
   db?: Db;
@@ -22,6 +25,8 @@ export interface StartOptions {
   quiet?: boolean;
   /** Balls kept in memory per match for instant replay (tests shrink it to exercise the DB path). */
   recentBalls?: number;
+  /** Replaces the real Web Push sender (tests). */
+  pushSender?: PushSender;
 }
 
 export interface RunningServer {
@@ -33,6 +38,7 @@ export interface RunningServer {
   simulator: Simulator;
   orchestrator: LiveOrchestrator;
   predictions: PredictionService;
+  push: PushService;
   close(): Promise<void>;
 }
 
@@ -46,7 +52,8 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   const llm = opts.llm ?? createLlm(config, store);
   const predictions = new PredictionService(db);
   const chat = new ChatService(db, store, llm);
-  const orchestrator = new LiveOrchestrator(db, store, llm, predictions, config.SIM_OVERS, (m) => log(`[live] ${m}`));
+  const push = new PushService(db, config.VAPID_PUBLIC_KEY ?? null, config.VAPID_PRIVATE_KEY ?? null, config.VAPID_SUBJECT, opts.pushSender);
+  const orchestrator = new LiveOrchestrator(db, store, llm, predictions, config.SIM_OVERS, (m) => log(`[live] ${m}`), push);
 
   const simulator = new Simulator({
     db,
@@ -68,6 +75,9 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     auth: authMiddleware(db, config.JWT_SECRET),
     predictions, chat,
     simulator: { matchId: DEMO_MATCH_ID, sim: simulator },
+    push,
+    askCache: new AskCache(),
+    webDist: config.WEB_DIST ?? resolve(process.cwd(), '../web/dist'),
     stats: () => ({ connections: hub.connectionCount }),
   });
   server.on('request', app);
@@ -92,6 +102,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     simulator,
     orchestrator,
     predictions,
+    push,
     async close() {
       if (closed) return;
       closed = true;
