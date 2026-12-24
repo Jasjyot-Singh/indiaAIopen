@@ -145,7 +145,8 @@ export class RedisStore implements Store {
   private seq = 0;
 
   constructor(url: string) {
-    const opts = { maxRetriesPerRequest: 3, enableReadyCheck: true, lazyConnect: false };
+    // Fail fast: a dead or over-quota Redis must cost ~1.5 s, not a long retry hang (see ResilientStore).
+    const opts = { maxRetriesPerRequest: 1, commandTimeout: 1500, enableReadyCheck: true, lazyConnect: false };
     this.cmd = new Redis(url, opts);
     this.sub = new Redis(url, opts);
     for (const c of [this.cmd, this.sub]) c.on('error', (e) => console.error('[redis]', e.message));

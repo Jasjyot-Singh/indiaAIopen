@@ -12,6 +12,9 @@ const PRESENCE_MS = 5_000;
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024; // slow consumer protection
 const MAX_CLIENT_MESSAGE = 4 * 1024;
 const DEFAULT_RECENT = 2000; // balls kept in memory per match for instant replay
+const PRESENCE_SYNC_EVERY = 3; // sync presence with the store every 3rd tick (15 s): fewer Redis commands
+const POLL_MS = 1000;
+const QUIET_MS = 4500; // a ball comes at least every 3 s; this much silence means the stream is broken
 
 interface Client {
   ws: WebSocket;
@@ -26,6 +29,16 @@ interface MatchRoom {
   unsubscribe: Promise<() => Promise<void>>;
   /** Contiguous run of the most recent balls (ascending seq), fed by the live stream. */
   recent: BallMessage[];
+  /** Highest ball seq dispatched to sockets: balls arriving twice (Redis + poller) go out once. */
+  lastSeq: number;
+  lastBallAt: number;
+  polling: boolean;
+  /** lastSeq reflects the database (set by warm() or the first connection), so polling from it is safe. */
+  synced: boolean;
+  id: string;
+  /** Balls held back while a gap is filled from Postgres, so fans always get seq order. */
+  held: string[];
+  filling: boolean;
 }
 
 /**
@@ -53,6 +66,11 @@ export class Hub {
   private rooms = new Map<string, MatchRoom>();
   private heartbeat?: NodeJS.Timeout;
   private presence?: NodeJS.Timeout;
+  private poller?: NodeJS.Timeout;
+  private presenceTick = 0;
+  private presenceCount = new Map<string, number>();
+  /** Balls delivered by the Postgres backstop poller (diagnostics). */
+  polledBalls = 0;
   private knownMatches = new Set<string>();
 
   constructor(
@@ -80,6 +98,9 @@ export class Hub {
     let start = sorted.length - 1;
     while (start > 0 && sorted[start - 1].seq === sorted[start].seq - 1) start--;
     room.recent = sorted.slice(Math.max(0, start), sorted.length).slice(-this.recentMax);
+    room.lastSeq = Math.max(room.lastSeq, room.recent.at(-1)?.seq ?? 0);
+    room.lastBallAt = Date.now();
+    room.synced = true;
   }
 
   /** For tests/diagnostics. */
@@ -92,6 +113,32 @@ export class Hub {
     server.on('upgrade', (req, socket, head) => void this.handleUpgrade(req, socket, head));
     this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS);
     this.presence = setInterval(() => void this.publishPresence(), PRESENCE_MS);
+    this.poller = setInterval(() => void this.pollBackstop(), POLL_MS);
+  }
+
+  /**
+   * Backstop for a broken live stream (Redis down, over quota, or a dropped subscription):
+   * if no ball has arrived for QUIET_MS, read new balls from Postgres and dispatch them.
+   * Dedupe by seq makes it safe to run alongside a healthy stream.
+   */
+  private async pollBackstop() {
+    for (const [matchId, room] of this.rooms) {
+      // While the store reports Redis as failing, poll every second; otherwise only after silence.
+      const degraded = (this.store as { degraded?: boolean }).degraded === true;
+      if (room.polling || room.filling || !room.synced || (!degraded && Date.now() - room.lastBallAt < QUIET_MS)) continue;
+      room.polling = true;
+      try {
+        const balls = await getBallsSince(this.db, matchId, room.lastSeq, 200);
+        for (const b of balls) {
+          this.polledBalls++;
+          this.dispatch(room, JSON.stringify(b));
+        }
+      } catch {
+        /* DB unreachable too: nothing to do until it returns */
+      } finally {
+        room.polling = false;
+      }
+    }
   }
 
   get connectionCount() {
@@ -131,7 +178,7 @@ export class Hub {
   private room(matchId: string): MatchRoom {
     let room = this.rooms.get(matchId);
     if (!room) {
-      const r: MatchRoom = { clients: new Set<Client>(), recent: [], unsubscribe: Promise.resolve(async () => {}) };
+      const r: MatchRoom = { clients: new Set<Client>(), recent: [], lastSeq: 0, lastBallAt: Date.now(), polling: false, synced: false, id: matchId, held: [], filling: false, unsubscribe: Promise.resolve(async () => {}) };
       r.unsubscribe = this.store.subscribe(channelFor(matchId), (raw) => this.dispatch(r, raw));
       this.rooms.set(matchId, r);
       room = r;
@@ -145,6 +192,16 @@ export class Hub {
     if (raw.startsWith('{"type":"ball"')) {
       const ball = JSON.parse(raw) as BallMessage;
       seq = ball.seq;
+      room.lastBallAt = Date.now();
+      if (seq <= room.lastSeq) return; // already delivered (live stream and poller overlap)
+      // A missing seq (e.g. published while the Redis subscriber was reconnecting: pub/sub keeps
+      // nothing) is filled from Postgres before this ball goes out, so every fan sees seq order.
+      if (room.filling || (room.synced && seq > room.lastSeq + 1)) {
+        room.held.push(raw);
+        if (!room.filling) void this.fillGap(room);
+        return;
+      }
+      room.lastSeq = seq;
       this.remember(room, ball);
     } else if (raw.startsWith('{"type":"commentary"')) {
       const m = JSON.parse(raw) as { seq: number; text: string; source: string };
@@ -158,6 +215,30 @@ export class Hub {
     for (const c of room.clients) {
       if (c.replaying) c.buffer.push({ seq, raw });
       else this.send(c, raw);
+    }
+  }
+
+  private async fillGap(room: MatchRoom) {
+    room.filling = true;
+    try {
+      const target = Math.max(...room.held.map((r) => (JSON.parse(r) as BallMessage).seq));
+      for (let cursor = room.lastSeq; cursor < target - 1; ) {
+        const page = await getBallsSince(this.db, room.id, cursor, 500);
+        if (!page.length) break;
+        room.filling = false;
+        for (const b of page) if (b.seq < target) this.dispatch(room, JSON.stringify(b));
+        room.filling = true;
+        cursor = page[page.length - 1].seq;
+        if (page.length < 500) break;
+      }
+    } catch (err) {
+      this.log(`gap fill failed: ${(err as Error).message}`);
+    } finally {
+      room.filling = false;
+      const held = room.held.splice(0).sort((a, b) => (JSON.parse(a) as BallMessage).seq - (JSON.parse(b) as BallMessage).seq);
+      // If the fill failed, deliver what we have rather than stall the stream.
+      if (held.length && (JSON.parse(held[0]) as BallMessage).seq > room.lastSeq + 1) room.lastSeq = (JSON.parse(held[0]) as BallMessage).seq - 1;
+      for (const raw of held) this.dispatch(room, raw);
     }
   }
 
@@ -219,6 +300,10 @@ export class Hub {
 
       // Slow path: Postgres (gap older than the memory window, or a fresh instance).
       const latest = await getLatestBall(this.db, matchId);
+      if (!room.synced) {
+        room.lastSeq = Math.max(room.lastSeq, latest?.seq ?? 0);
+        room.synced = true;
+      }
       this.send(client, JSON.stringify({
         type: 'hello', matchId, instanceId: this.instanceId, lastSeq: latest?.seq ?? 0, replayFrom: since, score: latest?.score ?? null, serverTime: Date.now(),
       }));
@@ -264,10 +349,15 @@ export class Hub {
   }
 
   private async publishPresence() {
+    this.presenceTick++;
     for (const [matchId, room] of this.rooms) {
       try {
-        await this.store.setPresence(presenceKey(matchId), this.instanceId, room.clients.size, PRESENCE_MS * 3);
-        const count = await this.store.getPresence(presenceKey(matchId));
+        let count = this.presenceCount.get(matchId);
+        if (count === undefined || this.presenceTick % PRESENCE_SYNC_EVERY === 0) {
+          await this.store.setPresence(presenceKey(matchId), this.instanceId, room.clients.size, PRESENCE_MS * PRESENCE_SYNC_EVERY * 3);
+          count = await this.store.getPresence(presenceKey(matchId));
+          this.presenceCount.set(matchId, count);
+        }
         const raw = JSON.stringify({ type: 'presence', matchId, count });
         for (const c of room.clients) if (!c.replaying) this.send(c, raw);
       } catch {
@@ -279,6 +369,7 @@ export class Hub {
   async close() {
     clearInterval(this.heartbeat);
     clearInterval(this.presence);
+    clearInterval(this.poller);
     for (const room of this.rooms.values()) {
       for (const c of room.clients) c.ws.terminate();
       await (await room.unsubscribe)();

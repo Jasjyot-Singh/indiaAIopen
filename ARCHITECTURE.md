@@ -82,6 +82,7 @@ erDiagram
   chat_messages { bigserial id PK; text match_id; uuid user_id; text text }
   innings_summaries { text match_id PK; int cycle PK; int innings PK; jsonb summary }
   push_subscriptions { text endpoint PK; text match_id; uuid user_id; text p256dh; text auth }
+  leases { text key PK; text owner; timestamptz expires_at }
 ```
 
 | Decision | Why |
@@ -91,6 +92,7 @@ erDiagram
 | `cycle` column | The demo loops forever under the same id `demo`, and `seq` keeps rising across games. Games older than 20 cycles are pruned. |
 | `UNIQUE (user_id, match_id, cycle, innings, over)` on predictions | "One per over" is enforced by the database, not by a check-then-insert race. |
 | Prediction lock = the over's first delivery | The prediction transaction holds `FOR SHARE` on the match row while the ball transaction holds `FOR UPDATE`, plus `NOT EXISTS (ball in that over)`. A prediction and the first ball of its over cannot both win. |
+| `leases` table | Leader lock used only when Redis is unreachable: one atomic `INSERT … ON CONFLICT DO UPDATE WHERE owner = me OR expired`. |
 | Unplayed overs are `void`, not scored 0 | If an innings ends early, nobody loses points for an over that never happened. |
 
 ## 4. Realtime and reconnect
@@ -108,6 +110,13 @@ erDiagram
   - reconnects with full-jitter exponential backoff, capped at 15 s, so a machine restart doesn't cause a thundering herd;
   - drops the socket when the browser goes offline;
   - runs a 20 s silence watchdog, because the server sends presence every 5 s and half-open mobile sockets never fire `close`.
+- **If Redis fails or runs out of quota** (`ResilientStore`, `src/infra/resilient.ts`): every Redis call has a 1.5 s timeout, and each one falls back instead of failing the request:
+  - leadership moves to a lease row in Postgres (`leases`); `sim_epoch` fencing still guarantees one writer;
+  - rate limits and presence become per-instance counters;
+  - publish stays local; fans on other instances are fed by a **Postgres backstop**: each hub polls `seq > lastSeq` every 1 s while degraded (and after 4.5 s of silence otherwise);
+  - the hub drops any `seq` it has already sent and fills any gap from Postgres before releasing later balls, so a ball lost during a resubscribe still arrives in order.
+
+  `/api/health/details` reports `degraded: true`. When Redis returns, everything switches back without a restart.
 - **Slow consumers:** a socket with more than 4 MB buffered is terminated rather than allowed to grow memory. Heartbeat pings every 15 s clear dead sockets.
 
 ## 5. AI design: never blocking, never inventing
@@ -135,6 +144,7 @@ The teams and players are **fictional**, so the model has no real-world statisti
 |---|---|---|
 | Node + Express + `ws` | Socket.IO, managed realtime (Ably/Pusher) | A raw WebSocket matches the contract exactly (`"type":"ball"`). No vendor quota, and full control of replay semantics. |
 | Postgres as the source of truth, Redis for coordination only | Redis Streams as the log | A single durable log with transactional locking for predictions. Redis can restart with no data loss: hubs re-warm from Postgres. |
+| Redis optional at runtime (Postgres lease + polling backstop) | Hard dependency on Redis | The free Redis tier has a monthly command cap. Degrading to per-instance limits and 1 s polling beats going dark. |
 | Leader election (lock + epoch fencing) | Bowling on every machine with dedupe | One writer is simpler to reason about. Fencing makes the failure modes safe, not just unlikely. |
 | In-memory replay window | Always replay from the DB | Reconnect storms never touch the database. The trade-off is about 2,000 balls × ~1 KB of RAM per machine. |
 | PWA served by the API | Separate Vercel frontend | One origin: no CORS, a strict CSP (`connect-src 'self' wss:`), one deploy. The trade-off is that the API's CDN story is weaker; static assets are hashed and served `immutable`. |
@@ -184,7 +194,8 @@ In order of what fails first:
 
 | Test | Result |
 |---|---|
-| Automated tests (unit, integration, contract, Redis 2-instance) | 198 passing |
+| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience) | 202 passing |
+| Chaos: real Redis stopped for 15 s under 2 instances | 0 gaps, 0 duplicates on both; one leader throughout; max latency 3.0 s at the moment of failure |
 | Local load: 200 clients across 2 instances, 20 reconnects | p99 10 ms, 0 missed |
 | **Live** load: 50 clients against the Fly URL, 10 reconnects | p50 74 ms · p99 89 ms · 100% under 1 s · 0 missed / duplicate / out of order |
 | Browser E2E (real Chrome, mobile + desktop) | 25/25: live feed, Ask with receipts, signup → predict, chat 422/429, offline reload, reconnect integrity, catch-up card, admin, a11y smoke |
