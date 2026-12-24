@@ -2,7 +2,9 @@
 
 A real-time cricket match centre: a sequenced ball-by-ball feed over WebSockets with gap-free reconnect replay, per-over predictions with a live leaderboard, moderated fan chat, and grounded AI commentary. An always-live demo match (`demo`) is driven by a built-in simulator, looping forever.
 
-> Status: **Day 1 complete (backend)**. The web client, Ask-the-match, innings summary and bonus features land on Day 2. See [Feature status](#feature-status).
+**Live API:** https://krikbuzz-live-js.fly.dev (health: `/api/health`, WebSocket: `wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`)
+
+> Status: **Day 1 complete (backend, deployed)**. The web client, Ask-the-match, innings summary and bonus features land on Day 2. See [Feature status](#feature-status).
 
 ## Quick start (local)
 
@@ -92,12 +94,37 @@ WebSocket message types: `ball` (with increasing integer `seq`), `commentary`, `
 | G2 | AI innings summary | ⏳ Day 2 | |
 | Bonus | Push for wickets, offline PWA, voice Ask | ⏳ Day 2 | |
 
-## Measured results (local, 2 instances + Redis)
+## Measured results
+
+Live, from India against the deployed app (2 Fly machines in Singapore, Upstash Redis in Mumbai, Neon Postgres):
+
+```
+load test: 50 clients -> https://krikbuzz-live-js.fly.dev | 30 s | 10 clients dropped for 5 s and reconnected with ?since=
+latency p50 87 ms · p95 111 ms · p99 113 ms · max 635 ms · within 1 s: 100%
+missed balls 0 · duplicates 0 · out of order 0
+```
+
+Local, 2 instances + Redis:
 
 ```
 load test: 200 clients -> :8080, :8081 | 20 s | 20 clients dropped for 5 s and reconnected with ?since=
 latency p50 3 ms · p95 6 ms · p99 10 ms · max 11 ms · within 1 s: 100%
 missed balls 0 · duplicates 0 · out of order 0
+```
+
+## Deployment
+
+| Piece | Where | Why |
+|---|---|---|
+| API + WebSocket hub + simulator | Fly.io, 2 × shared-cpu 256 MB, region `sin` | Always-on processes (the match never stops), persistent WebSockets, 2 instances for G1. `bom` is closed to new machines; Singapore is ~55 ms from Mumbai |
+| Pub/sub, leader lock, rate limits | Upstash Redis (Mumbai, TLS) | Shared state across instances |
+| Database | Neon Postgres | Users, balls, predictions, chat |
+| LLM | Groq free tier (`gpt-oss-20b` commentary, `gpt-oss-safeguard-20b` moderation) | Separate models = separate rate limits; daily caps per purpose; template fallback when the free quota is used up |
+
+```bash
+cd server
+fly secrets set DATABASE_URL=... REDIS_URL=rediss://... JWT_SECRET=... ADMIN_EMAIL=... ADMIN_PASSWORD=... GROQ_API_KEY=...
+fly deploy
 ```
 
 ## AI usage log
@@ -108,6 +135,7 @@ missed balls 0 · duplicates 0 · out of order 0
   - Prediction locking: found that Postgres `now()` is the transaction start time, which made "accepted before the first ball" impossible to verify; switched both inserts to `clock_timestamp()` taken under the row lock.
   - Moderation: the first normaliser turned "shot!" into "shoti" and would have blocked "bc" (because) and "chod do" (leave it). Narrowed leetspeak to tokens with letters and dropped ambiguous words.
   - LLM: the default model had been retired (HTTP 404, hidden by the template fallback). Added health stats so failures are visible, moved to `gpt-oss-20b`, and gave moderation its own model after commentary traffic caused 429s that let a hateful message through.
+  - Reconnect latency on the live deployment: replay read Neon in several ~250 ms round trips, so live balls for reconnecting fans arrived ~1.1 s late (load test FAIL at p99). Added an in-memory window of the last 2000 balls per instance; live p99 dropped to 113 ms.
   - Commentary: live output called the first innings "the chase" and credited catches to the bowler; the prompt facts now state the innings phase and that the fielder is unknown.
 - **Where AI is used at runtime:** commentary (one line per ball, from that ball's data only, numbers verified), chat moderation tier 2. Never in the scoreboard maths, auth, or prediction scoring.
 
