@@ -186,5 +186,5 @@ In order of what fails first:
 |---|---|
 | Automated tests (unit, integration, contract, Redis 2-instance) | 198 passing |
 | Local load: 200 clients across 2 instances, 20 reconnects | p99 10 ms, 0 missed |
-| **Live** load: 50 clients against the Fly URL, 10 reconnects | p50 87 ms · p99 113 ms · 100% under 1 s · 0 missed / duplicate / out of order |
+| **Live** load: 50 clients against the Fly URL, 10 reconnects | p50 74 ms · p99 89 ms · 100% under 1 s · 0 missed / duplicate / out of order |
 | Browser E2E (real Chrome, mobile + desktop) | 25/25: live feed, Ask with receipts, signup → predict, chat 422/429, offline reload, reconnect integrity, catch-up card, admin, a11y smoke |
