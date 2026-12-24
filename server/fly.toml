@@ -13,6 +13,9 @@ primary_region = "bom"      # Mumbai
   SIM_AUTOSTART = "true"
   SIM_INTERVAL_MS = "2500"
   SIM_OVERS = "5"
+  # Groq free tier: ~1000 requests/day and a small tokens-per-minute limit per model.
+  LLM_RPM = "20"
+  LLM_DAILY_CAP = "900"
 
 [http_service]
   internal_port = 8080
@@ -35,4 +38,4 @@ primary_region = "bom"      # Mumbai
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "512mb"
+  memory = "256mb"   # 2 x 256 MB fits Fly's $5/month free allowance
