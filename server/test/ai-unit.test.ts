@@ -15,6 +15,12 @@ describe('local moderation', () => {
   it.each(blocked)('blocks: %s', (t) => expect(localModeration(t).allowed).toBe(false));
   it.each(allowed)('allows: %s', (t) => expect(localModeration(t).allowed).toBe(true));
 
+  // Threats/insults aimed at a person must be caught even when the AI tier is down (fail-open).
+  const targeted = ['you are an idiot and I will beat you up', 'I will kill you', "i'll beat u up", 'u r stupid', "you're such a loser", 'you should die', 'hope you die', 'gonna break your legs', 'kill him'];
+  const cricketTalk = ['what a stupid shot', 'he beat him outside off', 'beaten all ends up', 'that over killed the chase', 'dumb running between the wickets', 'you beauty! what a catch'];
+  it.each(targeted)('blocks targeted abuse/threat: %s', (t) => expect(localModeration(t)).toEqual(expect.objectContaining({ allowed: false, tier: 'local' })));
+  it.each(cricketTalk)('allows cricket talk: %s', (t) => expect(localModeration(t).allowed).toBe(true));
+
   it('normalises leetspeak and repeated letters', () => {
     expect(normalise('Fuuuuck!!')).toBe('fuck');
     expect(normalise('great shot! 11 off 6')).toBe('great shot of');
