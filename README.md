@@ -52,7 +52,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (221 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (223 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -107,7 +107,8 @@ Admins get an **Admin** tab: pause (auto-resumes after 60 s), resume, bowl one b
 | GET | `/api/matches/:id/players` | all 22 players with headline stats over the retained games |
 | GET | `/api/matches/:id/players/:name` | full profile, verified AI summary with receipts, the player's highlights |
 | GET | `/api/matches/:id/highlights?type=&player=&cycle=&before=&limit=` | sixes, fours, wickets, milestones and winning hits, newest first, each with replay data |
-| GET | `/api/history/ind-pak` | all 18 India v Pakistan T20Is (2007–2026): results, innings, over-by-over runs, fall of wickets, partnerships, top performers and per-player head-to-head totals (Cricsheet) |
+| GET | `/api/history/ind-pak` | all 18 India v Pakistan T20Is (2007–2026): results, innings, over-by-over runs, fall of wickets, partnerships, top performers and per-player head-to-head totals, plus every player's whole T20I career and which meetings they played (Cricsheet) |
+| GET | `/api/history/ind-pak/matches/:id` | one past meeting, ball-level: both full scorecards and every four, six, wicket, fifty and winning hit, shaped like live highlights so the animated replays play them |
 
 WebSocket message types:
 - `ball` (with an increasing integer `seq`)
@@ -140,7 +141,7 @@ WebSocket message types:
 | Extra | **Player profiles** | ✅ | `players.test.ts`: every total reconciles with the raw balls (runs, wickets, bowler runs, balls faced); unknown players 404; AI summary kept only when its numbers are in its receipts |
 | Extra | **Highlights reel with animated replays** | ✅ | `players.test.ts`: one highlight per six/four/wicket, newest first, paging, sixes land over the rope; replay direction follows the commentary when it names a fielding position |
 | Extra | **Real recorded match** (IND v PAK, T20 WC 2022) | ✅ | `recorded.test.ts`: replays all 251 deliveries and reproduces the real scorecard (PAK 159/8, IND 160/6, Kohli 82* off 53, Arshdeep 3/32, real dismissals like "st Mohammad Rizwan b Mohammad Nawaz"), loops, takes over a running match as a new cycle; Ask answers about real players and refuses career questions |
-| Extra | **Head-to-head and match analytics** (see [STATS.md](STATS.md)) | ✅ | Stats tab: *Match* (worm, Manhattan, phases, scoring mix, partnerships, top performers, all animated with tooltips), *Head-to-head* (18 real meetings: win record, form guide, records, most runs/wickets/sixes, by competition, every match with its own charts), *Timeline* (LinkedIn-style feed of live moments and every past meeting); profiles add the player's record against the opponent. `recorded.test.ts` checks the archive against the record books and that every innings' over-by-over runs add up to its total |
+| Extra | **Head-to-head and match analytics** (see [STATS.md](STATS.md)) | ✅ | Stats tab: *Match* (worm, Manhattan, phases, scoring mix, partnerships, top performers, all animated with tooltips), *Head-to-head* (18 real meetings: win record, form guide, records, most runs/wickets/sixes, by competition, every match with its own charts), *Timeline* (LinkedIn-style feed of live moments and every past meeting); profiles add the player's record against the opponent. **Highlights** has a match picker (live replay + 18 meetings) and plays each moment, best first, in the animated field. **Profiles** separate *This match*, *vs opponent* (pick any meeting they played, opens on their best) and *Career* (all T20Is) with colour-coded scopes and banners. `recorded.test.ts` checks the archive against the record books and that every innings' over-by-over runs add up to its total |
 | Extra | Commentary like a broadcast centre | ✅ | mini scorecard (batters R B 4s 6s SR, bowler O M R W ER), "Overs \| Commentary" rows with `(19.4)` and a 4/6/W badge, end-of-over cards listing every ball |
 | Extra | Opening clip | ✅ | on the first open of a visit the hero plays the ICC's official video of this very match (India v Pakistan, MCG 2022) full-bleed under the floating score card, embedded from the ICC YouTube channel; when the action ends the two teams' flags swing in for a 3D face-off (CSS 3D transforms), then the stage crossfades to the stadium photo with a slow Ken Burns drift. One fixed-height stage, so nothing jumps; skippable, replayable, off under reduced motion or data saver; falls back to the face-off if the player cannot start in 9 s |
 | Extra | Player profile header | ✅ | large real portrait on a sky/team-colour stage, flag, name, the headline number for this match (runs, or wickets for bowlers), batting / bowling / dismissal rows and a "Watch highlights" button; drawn avatar when no free photo exists. Official ICC video highlights are linked (not copied) from the highlights sections |

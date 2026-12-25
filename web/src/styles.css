@@ -852,3 +852,60 @@ body {
 .check input:checked::after { transform: translateY(-1px) rotate(-45deg) scale(1); }
 .check input:focus-visible { outline: 3px solid rgba(8, 145, 178, .35); outline-offset: 2px; }
 @media (forced-colors: active) { .check input { appearance: auto; } }
+
+/* ---------- match picker (past India v Pakistan meetings) */
+.mpick { position: relative; display: flex; gap: .5rem; overflow-x: auto; padding: .2rem .1rem .55rem; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.mp-card { flex: none; scroll-snap-align: start; position: relative; display: grid; gap: .12rem; text-align: left; min-width: 148px; padding: .55rem .7rem .6rem; border-radius: 16px; border: 1px solid #d5eef8; background: linear-gradient(160deg, #fff, #f3fbfe); box-shadow: var(--glass-hi), 0 6px 14px -10px rgba(8, 47, 73, .35); cursor: pointer; color: var(--text); transition: transform .15s, box-shadow .15s, border-color .15s; }
+.mp-card:hover { transform: translateY(-1px); }
+.mp-card.on { border-color: #0b1b2b; background: linear-gradient(160deg, #0f2a40, #0b1b2b); color: #fff; box-shadow: 0 10px 22px -10px rgba(11, 27, 43, .6); }
+.mp-card strong { font-size: .84rem; font-weight: 800; white-space: nowrap; }
+.mp-card small { font-size: .7rem; color: var(--muted); }
+.mp-card.on small, .mp-card.on .mp-top { color: rgba(255, 255, 255, .75); }
+.mp-top { font-size: .68rem; font-weight: 700; color: var(--muted); display: inline-flex; align-items: center; gap: .3rem; }
+.mp-card.live .mp-top i { width: 7px; height: 7px; border-radius: 50%; background: #ef4444; animation: pulse 1.6s infinite; }
+.mp-win { justify-self: start; margin-top: .2rem; font-size: .62rem; font-weight: 800; padding: .1rem .45rem; border-radius: 999px; color: #fff; }
+.mp-win.in { background: #1d4ed8; }
+.mp-win.pk { background: #15803d; }
+
+/* ---------- highlight player: big animated field + moments list */
+.hlp-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; align-items: center; margin-bottom: .6rem; }
+@media (min-width: 640px) { .hlp:not(.compact) .hlp-stage { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
+.hlp-replay { max-width: 340px; width: 100%; margin: 0 auto; }
+.hlp.compact .hlp-replay { max-width: 280px; }
+.hlp-now h4 { margin: .35rem 0 .2rem; font-size: 1.02rem; }
+.hlp-now { padding: .7rem .8rem; border-radius: 16px; background: linear-gradient(160deg, #f6fcff, #fff); border: 1px solid #e3f2f8; animation: hlp-in .35s ease-out both; }
+@keyframes hlp-in { from { opacity: 0; transform: translateY(6px); } }
+.hlp-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem .6rem; }
+.hlp-tools .filter-chips { margin: 0; }
+.fc-n { margin-left: .35rem; font-size: .7rem; opacity: .7; }
+.mini-rank { display: inline-block; margin-right: .35rem; padding: 0 .35rem; border-radius: 6px; background: #fde68a; color: #78350f; font-size: .68rem; font-weight: 900; }
+.hlp .mini-hl { margin-top: .2rem; }
+
+/* ---------- a past meeting */
+.arch-head { margin-bottom: .55rem; }
+.arch-head h3 { margin: .2rem 0 .1rem; font-size: 1.1rem; }
+.arch-sc { margin-top: .7rem; border-top: 1px solid #e9f1f6; padding-top: .55rem; }
+.arch-sc summary { cursor: pointer; font-weight: 800; color: var(--primary-2); min-height: var(--tap); display: flex; align-items: center; }
+.arch-card-h { display: flex; align-items: center; gap: .45rem; margin: .3rem 0 .4rem; }
+.arch-card-h span { margin-left: auto; font-weight: 900; }
+.arch-card .sc-table { width: 100%; margin-bottom: .6rem; font-size: .84rem; }
+.arch-card .sc-out { display: block; font-weight: 500; font-size: .72rem; color: var(--muted); }
+
+/* ---------- profile: keep "this match", "vs opponent" and "career" visibly apart */
+.ps-scopes { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin: .2rem 0 .7rem; padding: .35rem; border-radius: 18px; background: rgba(255, 255, 255, .92); backdrop-filter: blur(12px); box-shadow: var(--glass-hi), 0 8px 18px -14px rgba(8, 47, 73, .5); }
+.ps-scope { display: grid; gap: .05rem; justify-items: start; text-align: left; min-height: 52px; padding: .45rem .6rem; border-radius: 13px; border: 1px solid transparent; background: transparent; cursor: pointer; color: var(--text); position: relative; }
+.ps-scope strong { font-size: .86rem; display: inline-flex; align-items: center; gap: .35rem; }
+.ps-scope strong::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--sc); }
+.ps-scope small { font-size: .68rem; color: var(--muted); }
+.ps-scope.on { background: color-mix(in srgb, var(--sc) 10%, #fff); border-color: color-mix(in srgb, var(--sc) 45%, transparent); box-shadow: 0 6px 14px -10px var(--sc); }
+.s-match { --sc: #ef4444; }
+.s-vs { --sc: #0891b2; }
+.s-career { --sc: #7c3aed; }
+.ps-panel { border-left: 3px solid var(--sc); padding-left: .75rem; animation: hlp-in .3s ease-out both; }
+.ps-banner { margin: 0 0 .7rem; padding: .5rem .7rem; border-radius: 12px; font-size: .78rem; color: #334155; background: color-mix(in srgb, var(--sc) 8%, #fff); border: 1px solid color-mix(in srgb, var(--sc) 25%, transparent); }
+.ps-banner b { color: color-mix(in srgb, var(--sc) 80%, #000); text-transform: uppercase; letter-spacing: .05em; font-size: .72rem; }
+.ps-sub { margin: .8rem 0 .45rem; font-size: .9rem; }
+.vsm { margin-top: .4rem; }
+.vsm-res { margin: .2rem 0 .5rem; font-size: .85rem; }
+.vsm-body .tiles { margin-bottom: .6rem; }
+.career .tiles { margin-bottom: .3rem; }

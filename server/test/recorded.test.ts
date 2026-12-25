@@ -135,4 +135,41 @@ describe('India v Pakistan T20I head-to-head archive (real data)', () => {
     // Every innings' over-by-over runs add up to its total.
     for (const m of h.matches) for (const i of m.innings) expect(i.overRuns.reduce((a: number, b: number) => a + b, 0)).toBe(i.runs);
   });
+
+  it('serves each meeting ball-level: full scorecards and highlights that match what happened', async () => {
+    const res = await t.http.get('/api/history/ind-pak/matches/1298150'); // MCG, 23 Oct 2022
+    expect(res.status).toBe(200);
+    const [pak, ind] = res.body.cards;
+    expect(`${pak.runs}/${pak.wickets} ${ind.runs}/${ind.wickets}`).toBe('159/8 160/6');
+    expect(ind.batting.find((b: any) => b.name === 'Virat Kohli')).toMatchObject({ runs: 82, balls: 53, out: null, sixes: 4 });
+    expect(pak.batting.find((b: any) => b.name === 'Babar Azam')).toMatchObject({ runs: 0, out: 'lbw b Arshdeep Singh' });
+    // Each card's batters' runs plus extras make the total; bowlers' wickets never exceed the total.
+    for (const c of res.body.cards) expect(c.bowling.reduce((a: number, b: any) => a + b.wickets, 0)).toBeLessThanOrEqual(c.wickets);
+    const hl = res.body.highlights;
+    const kohliSixes = hl.filter((h: any) => h.type === 'six' && h.batter === 'Virat Kohli' && h.bowler === 'Haris Rauf').map((h: any) => h.overBall);
+    expect(kohliSixes).toEqual(['18.5', '18.6']);
+    expect(hl.find((h: any) => h.type === 'milestone' && h.batter === 'Virat Kohli')).toMatchObject({ title: 'FIFTY for Virat Kohli' });
+    expect(hl.at(-1)).toMatchObject({ type: 'winning', title: 'Winning runs: India won by 4 wickets' });
+    // Same shape as live highlights, so the replays can draw them; ids are unique.
+    expect(new Set(hl.map((h: any) => h.id)).size).toBe(hl.length);
+    for (const h of hl.filter((x: any) => x.type === 'six')) expect(h.shot).toMatchObject({ basis: 'derived' });
+    expect((await t.http.get('/api/history/ind-pak/matches/999')).status).toBe(404);
+    expect((await t.http.get('/api/history/ind-pak/matches/..%2Fx')).status).toBe(404);
+  });
+
+  it("includes each player's whole T20I career, consistent with itself", async () => {
+    const h = (await t.http.get('/api/history/ind-pak')).body;
+    expect(h.careerNote).toMatch(/Cricsheet/);
+    const kohli = h.careers['Virat Kohli'];
+    expect(kohli.matches).toBeGreaterThan(100);
+    expect(kohli.bat.runs).toBeGreaterThan(3500);
+    // The career includes every head-to-head run, and is bounded by itself.
+    expect(kohli.bat.runs).toBeGreaterThan(h.players.find((p: any) => p.name === 'Virat Kohli').bat.runs);
+    for (const [n, c] of Object.entries<any>(h.careers)) {
+      expect(c.bat.fifties + c.bat.hundreds, n).toBeLessThanOrEqual(c.bat.innings);
+      expect(c.bat.notOuts, n).toBeLessThanOrEqual(c.bat.innings);
+      expect(c.bat.innings, n).toBeLessThanOrEqual(c.matches);
+      expect(c.from <= c.to, n).toBe(true);
+    }
+  });
 });

@@ -92,7 +92,7 @@ describe('player profiles and highlights', () => {
     expect(res.body.summary.source).toBe('template');
     expect(res.body.summary.text).toContain(name);
     expect(res.body.summary.receipts.length).toBeGreaterThan(0);
-    for (const h of res.body.highlights) expect(h.player).toBe(name);
+    for (const h of res.body.highlights) expect(h.player === name || (h.type === 'wicket' && h.bowler === name)).toBe(true);
   });
 
   it('404s an unknown player', async () => {

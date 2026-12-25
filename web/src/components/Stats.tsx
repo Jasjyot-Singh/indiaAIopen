@@ -7,6 +7,7 @@ import { usePanel } from './Feed';
 import { OfficialVideo, PlayerAvatar, TeamCrest, teamColor } from './Art';
 import { Replay } from './Replay';
 import { HeadToHead, MatchStats, Timeline } from './StatsViews';
+import { ArchiveHighlights, HighlightPlayer, MatchPicker } from './Archive';
 
 const FILTERS: Array<{ id: HighlightType | 'all'; label: string }> = [
   { id: 'all', label: 'All' },
@@ -105,6 +106,45 @@ function Highlights({ matchId, other, recorded }: { matchId: string; other: (tea
       </div>
       )}
     </section>
+  );
+}
+
+/** The live replay's moments so far, best first, in the animated field (refreshed as the match goes on). */
+function LiveBest({ matchId }: { matchId: string }) {
+  const [items, setItems] = useState<Highlight[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.highlights(matchId, { limit: 100 }).then((r) => alive && (setItems(r.highlights), setError(null)), (e: ApiError) => alive && setError(e.message));
+    void load();
+    const t = window.setInterval(load, 20_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [matchId]);
+  return (
+    <section className="st-card" aria-labelledby="live-hl-h">
+      <div className="arch-head">
+        <span className="eyebrow">Live replay · T20 World Cup 2022 · MCG</span>
+        <h3 id="live-hl-h">Best moments so far</h3>
+      </div>
+      <OfficialVideo />
+      {error && <p className="note error" role="alert">{error}</p>}
+      {!items && !error && <div className="skeleton" style={{ height: 320 }} aria-busy="true" aria-label="Loading highlights" />}
+      {items && <HighlightPlayer items={items} emptyText="No highlights yet. They appear as the match goes on." />}
+    </section>
+  );
+}
+
+/** Recorded mode: this match's live highlights, or any past India v Pakistan meeting's best moments. */
+function HighlightsHub({ matchId }: { matchId: string }) {
+  const [pick, setPick] = useState('live');
+  return (
+    <div className="st-stack">
+      <section className="st-card" aria-label="Choose a match">
+        <div className="st-head"><h2>Highlights</h2><span className="muted small">pick this match or any of the 18 meetings</span></div>
+        <MatchPicker value={pick} onChange={setPick} liveLabel="IND v PAK · 2022" />
+      </section>
+      {pick === 'live' ? <LiveBest matchId={matchId} /> : <section className="st-card"><ArchiveHighlights id={pick} /></section>}
+    </div>
   );
 }
 
@@ -226,7 +266,7 @@ export function Stats({ store }: { store: LiveStore }) {
       {view === 'match' && <MatchStats store={store} />}
       {view === 'h2h' && <HeadToHead />}
       {view === 'timeline' && <Timeline store={store} />}
-      {view === 'highlights' && <Highlights matchId={matchId} other={other} recorded={recorded} />}
+      {view === 'highlights' && (recorded ? <HighlightsHub matchId={matchId} /> : <Highlights matchId={matchId} other={other} recorded={false} />)}
       {view === 'players' && <Players matchId={matchId} />}
     </div>
   );
