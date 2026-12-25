@@ -28,7 +28,8 @@ flowchart LR
   LLM["Groq LLM<br/>(OpenRouter fallback)"]
   WP["Browser push services"]
 
-  UI -- "HTTPS REST + WSS /ws?since=" --> HA & HB
+  UI -- "HTTPS REST + WSS /ws?since= + /ws/social" --> HA & HB
+  UI -. "WebRTC video between fans (P2P, ≤ 6)" .-> UI
   SIM -- "1. INSERT ball (fenced txn)" --> PG
   SIM -- "2. PUBLISH ball" --> RD
   RD -- "fan-out" --> HA & HB
@@ -70,6 +71,9 @@ erDiagram
   users ||--o{ predictions : makes
   users ||--o{ chat_messages : writes
   users |o--o{ push_subscriptions : owns
+  users ||--o{ chat_rooms : owns
+  chat_rooms ||--o{ chat_room_members : has
+  chat_rooms ||--o{ room_messages : has
   matches ||--o{ balls : has
   matches ||--o{ predictions : on
   matches ||--o{ chat_messages : in
@@ -84,6 +88,9 @@ erDiagram
   innings_summaries { text match_id PK; int cycle PK; int innings PK; jsonb summary }
   push_subscriptions { text endpoint PK; text match_id; uuid user_id; text p256dh; text auth }
   leases { text key PK; text owner; timestamptz expires_at }
+  chat_rooms { text id PK; text match_id; text name; text visibility "public|invite"; text invite_code UK; uuid owner_id }
+  chat_room_members { text room_id PK; uuid user_id PK }
+  room_messages { bigserial id PK; text room_id; uuid user_id; text text }
 ```
 
 | Decision | Why |
@@ -161,6 +168,8 @@ The teams and players are **fictional**, so the model has no real-world statisti
 | Rules before the LLM in Ask | LLM for everything | Instant, free and correct by construction for most questions. It also keeps working when the free-tier LLM is rate-limited. |
 | Animated SVG replays | Video clips | No footage exists for a simulated match, and real clips are copyrighted. Replays are tiny, instant, offline-capable and consistent with the commentary. |
 | Recorded real match (Cricsheet) through the live pipeline | A live paid cricket API, or fictional teams only | Real names and real numbers without a paid feed. The data is open (ODC-By). Ask stays scoped to this match: it answers about real players' innings here and refuses career or other-match questions, so the model can't fall back on remembered stats. The simulator stays as the test fixture. |
+| P2P mesh video calls (WebRTC), 6 people max, signalling over our own WebSocket | A media server (SFU such as LiveKit) or a paid video API | Free and private: audio and video go browser to browser and never touch our servers, which only relay small offer/answer/ICE messages to one named peer. The cost: each person uploads one stream per other person, so a call stays small (the server refuses the 7th). There's no TURN relay (it costs bandwidth money), so some strict corporate or mobile networks can't connect directly, and the tile says so. With a budget, an SFU plus TURN would lift both limits without changing the UI. Call rosters are per machine, so two people on different machines see separate calls; fine at this scale, and Redis-backed rosters would fix it. |
+| Lobbies in Postgres, invite code separate from the id | Ephemeral in-memory rooms | Lobbies and their history survive restarts. A public lobby can be joined by its id, but an invite-only one only with its 10-character code, which only members ever see. |
 | `CORS_ORIGIN=*` | Allow-list | Auth is a Bearer token in a header, never a cookie, so a wildcard can't enable CSRF. It also lets graders call the API from anywhere. |
 
 ## 7. Walkthrough questions

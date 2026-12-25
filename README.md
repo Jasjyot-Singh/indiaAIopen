@@ -3,7 +3,7 @@
 A real-time cricket match centre with AI:
 - a sequenced ball-by-ball feed over WebSockets, with gap-free reconnect replay;
 - per-over predictions with a live leaderboard;
-- moderated fan chat;
+- moderated fan chat in a Discord-style layout, with live typing indicators, public or invite-only lobbies for friends, and peer-to-peer video calls (up to 6 people);
 - grounded AI commentary;
 - **Ask the match**, which answers every question with *receipts*;
 - **While You Were Away**, a catch-up card;
@@ -52,7 +52,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (223 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (229 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -99,6 +99,10 @@ Admins get an **Admin** tab: pause (auto-resumes after 60 s), resume, bowl one b
 | GET | `/api/matches/:id/predictions/me` | your predictions and points |
 | GET | `/api/matches/:id/leaderboard` | `{leaderboard, me}` |
 | GET/POST | `/api/matches/:id/chat` | POST `{text}`: 201; 429 (5 per 10 s, with `Retry-After`); 422 blocked by moderation |
+| GET/POST | `/api/matches/:id/rooms` | list `{mine, open}` lobbies / create `{name, visibility: public \| invite}` → 201 with the invite code (members only see it) |
+| POST | `/api/rooms/join`, `/api/rooms/:room/leave` | join with `{code}` (an invite code, or a public lobby's id); leave |
+| GET/POST | `/api/rooms/:room/messages` | lobby chat, members only (403 otherwise); same 5 per 10 s limit (429) and moderation (422) as the stadium |
+| WS | `/ws/social?matchId=` | `auth`, `join`/`leave` a channel, `typing`, `call_join`/`call_leave`, `signal` (WebRTC offer/answer/ICE relayed to one peer); server sends `typing`, `chat` (lobbies), `call_roster`, `rtc` |
 | POST | `/api/matches/:id/ask` | `{question}` → `{answer, receipts, source, grounded, asOf}` |
 | POST | `/api/matches/:id/simulate` | **admin only**: `{action: step \| pause \| resume \| reset \| speed, intervalMs?}` |
 | GET | `/api/matches/:id/catchup?since=<seq>` | While You Were Away recap of the balls after `seq` |
@@ -129,6 +133,7 @@ WebSocket message types:
 | M3 | WS fan-out < 1 s, reconnect replay in order | ✅ | `ws.test.ts` (incl. a forced race during replay); live load test p99 89 ms; browser test: offline 6 s → 0 gaps, 0 duplicates |
 | M4 | Predictions: lock at the first ball, one per over, 10/3 scoring, live leaderboard | ✅ | `predictions.test.ts` (incl. 10 parallel duplicates, racing the ball) |
 | M5 | Chat: realtime, 5 per 10 s, AI moderation 422 | ✅ | `chat.test.ts`; local tier blocks targeted threats even when the AI tier is rate-limited |
+| Extra | **Discord-style chat, lobbies and video calls** | ✅ | Channel rail (a drawer on phones) with `# stadium` for everyone watching, *Your lobbies* and *Open lobbies*; grouped messages with avatars and colour-coded names; live "X is typing…" dots; create a public or **invite-only** lobby and share its link (`?join=CODE#chat`) or code; **Start / Join call** in any channel for camera and mic with mute, camera toggle and speaking rings. Calls are a WebRTC mesh (media goes browser to browser, the server only relays signalling), capped at 6 people. There is no TURN relay on the free tier, so a few strict corporate or mobile networks can't connect; the tile then says so. `rooms.test.ts`: invite-only lobbies stay hidden and private, codes join, non-members get 403 and cannot subscribe, typing reaches others but not the sender, signals reach only their target, the 7th caller is refused. A two-browser script (Chrome with fake camera) checks invite → join → typing → messages → a connected call with video both ways → mute shown to the other side |
 | M6a | AI commentary per ball, never blocking, grounded | ✅ | number verifier + template fallback, `ai-unit.test.ts` |
 | M6b | **Ask the match**, grounded, refuses what it can't answer | ✅ | `ask.test.ts`: rules, verified AI answers, hallucinated numbers withheld, injection, refusals. Greetings, thanks, help, recaps and "who's winning" are answered from the scorecard with no AI call; when the AI is out of quota the fan gets the live state with receipts instead of a dead end. Groq's free tier allows 100 requests/day per model, so generation falls back across three models and ball commentary uses templates in production, leaving the AI budget for fans' questions |
 | M7 | Mobile-first UI, loading/empty/error/offline states, a11y | ✅ | browser E2E 25/25 (mobile + desktop); labelled controls, ARIA tabs with arrow keys, live announcer for wickets, 44 px targets, reduced motion |
@@ -213,6 +218,7 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Video:** broadcast footage of India v Pakistan belongs to the ICC, so it is never downloaded or re-hosted. The opening clip *embeds* the ICC's own upload of this match from its official YouTube channel (youtube-nocookie player, muted, first 22 s), which is how the rights holder lets others show it. The CSP allows exactly one frame origin (`frame-src https://www.youtube-nocookie.com`), and the clip's end is detected over the player's postMessage events, so no third-party script runs on our page. The 22 s segment (the last ball, then the celebrations) was picked from the video's storyboard thumbnails.
   - **Photos:** only freely licensed Wikimedia Commons images, each with author and licence recorded. Fetching was paced with a generic user agent.
   - **Player summary budget:** a summary per player per ball would burn the free LLM quota. Summaries are frozen at the last finished game, globally rate-limited and verified like Ask.
+  - **Lobbies and calls:** the server suite found that `drain()` in tests could return before the latest ball's follow-up work (the innings summary) had started, because the simulator fires that work without awaiting it. The orchestrator now tracks it, so tests can't race it. In the browser, the call's channel is only re-joined after the server confirms the channel (joins are checked asynchronously), otherwise a reconnect could be refused. Signals are addressed to one peer and the server drops them for anyone else, so a fan can't read another pair's call setup. Only peers already in the call make offers, so two browsers never offer to each other at once.
   - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
 - **Where AI is used at runtime:** commentary, Ask (open questions only), innings summary phrasing, the catch-up headline and chat moderation tier 2. Each is checked by a number verifier or falls back. AI is never used in the scoreboard maths, auth, prediction scoring, or choosing highlights.
 

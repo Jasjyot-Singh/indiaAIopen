@@ -123,9 +123,9 @@ export interface WsClient {
   close: () => void;
 }
 
-export function connectWs(baseUrl: string, query: string): Promise<WsClient> {
+export function connectWs(baseUrl: string, query: string, path = '/ws'): Promise<WsClient> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${baseUrl.replace('http', 'ws')}/ws?${query}`);
+    const ws = new WebSocket(`${baseUrl.replace('http', 'ws')}${path}?${query}`);
     const messages: any[] = [];
     const waiters: Array<{ pred: (m: any) => boolean; resolve: (m: any) => void }> = [];
     ws.on('message', (data) => {

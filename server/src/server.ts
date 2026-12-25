@@ -11,6 +11,9 @@ import { ChatService } from './chat/service.js';
 import { Simulator } from './sim/simulator.js';
 import { LiveOrchestrator } from './live/orchestrator.js';
 import { Hub } from './ws/hub.js';
+import { SocialHub } from './ws/social.js';
+import { RoomService } from './chat/rooms.js';
+import { getMatch } from './matches/repo.js';
 import { createApp } from './app.js';
 import type { Rng } from './sim/engine.js';
 import { PushService, type PushSender } from './push/service.js';
@@ -59,6 +62,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   const llm = opts.llm ?? createLlm(config, store);
   const predictions = new PredictionService(db);
   const chat = new ChatService(db, store, llm);
+  const rooms = new RoomService(db, store, llm);
   const push = new PushService(db, config.VAPID_PUBLIC_KEY ?? null, config.VAPID_PRIVATE_KEY ?? null, config.VAPID_SUBJECT, opts.pushSender);
   const orchestrator = new LiveOrchestrator(db, store, llm, predictions, overs, (m) => log(`[live] ${m}`), push);
 
@@ -77,19 +81,21 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
 
   const server = http.createServer();
   const hub = new Hub(db, store, config.INSTANCE_ID, (m) => log(`[ws] ${m}`), opts.recentBalls);
+  const social = new SocialHub(store, config.JWT_SECRET, (u, room, match) => rooms.canAccess(u, room, match), async (id) => !!(await getMatch(db, id)));
   const app = createApp({
     config, db, store, llm,
     auth: authMiddleware(db, config.JWT_SECRET),
-    predictions, chat,
+    predictions, chat, rooms,
     simulator: { matchId: DEMO_MATCH_ID, sim: simulator },
     push,
     askCache: new AskCache(),
     players: new PlayerService(db, llm, store),
     webDist: config.WEB_DIST ?? resolve(process.cwd(), '../web/dist'),
-    stats: () => ({ connections: hub.connectionCount }),
+    stats: () => ({ connections: hub.connectionCount, socialConnections: social.connectionCount }),
   });
   server.on('request', app);
   hub.attach(server);
+  social.attach(server);
   // Keep-alive longer than typical proxy idle timeouts to avoid 502s.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
@@ -116,6 +122,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
       closed = true;
       await simulator.stop();
       await hub.close();
+      await social.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections?.();
       if (!opts.store) await store.close();
