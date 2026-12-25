@@ -1,4 +1,4 @@
-import type { AskResult, Ball, Bucket, Catchup, ChatMessage, Highlight, HighlightType, LeaderRow, MatchDetail, MyPrediction, PlayerProfile, PlayerRow, PlayerSummary, PredictionWindow, StatsWindow, User } from './types';
+import type { AskResult, Ball, Bucket, Catchup, ChatMessage, Highlight, Room, HighlightType, LeaderRow, MatchDetail, MyPrediction, PlayerProfile, PlayerRow, PlayerSummary, PredictionWindow, StatsWindow, User } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -57,6 +57,13 @@ export const api = {
 
   chatHistory: (id: string) => request<{ messages: ChatMessage[] }>('GET', `${m(id)}/chat?limit=50`),
   chat: (id: string, text: string) => request<{ message: ChatMessage }>('POST', `${m(id)}/chat`, { text }),
+
+  rooms: (id: string) => request<{ mine: Room[]; open: Room[] }>('GET', `${m(id)}/rooms`),
+  createRoom: (id: string, name: string, visibility: 'public' | 'invite') => request<{ room: Room }>('POST', `${m(id)}/rooms`, { name, visibility }),
+  joinRoom: (code: string) => request<{ room: Room }>('POST', '/api/rooms/join', { code }),
+  leaveRoom: (room: string) => request<{ ok: boolean }>('POST', `/api/rooms/${encodeURIComponent(room)}/leave`),
+  roomMessages: (room: string) => request<{ messages: ChatMessage[] }>('GET', `/api/rooms/${encodeURIComponent(room)}/messages?limit=50`),
+  postRoom: (room: string, text: string) => request<{ message: ChatMessage }>('POST', `/api/rooms/${encodeURIComponent(room)}/messages`, { text }),
 
   ask: (id: string, question: string) => request<AskResult>('POST', `${m(id)}/ask`, { question }, { timeoutMs: 15_000 }),
   catchup: (id: string, since: number) => request<Catchup>('GET', `${m(id)}/catchup?since=${since}`),

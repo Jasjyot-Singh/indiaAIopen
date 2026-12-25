@@ -43,7 +43,14 @@ export class LiveOrchestrator {
     return this.store.publish(channelFor(matchId), JSON.stringify(msg));
   }
 
-  async onBall(ball: BallMessage, events: string[]): Promise<void> {
+  /** Called after each commit. Tracked, so drain() also waits for the follow-up work of the latest ball. */
+  onBall(ball: BallMessage, events: string[]): Promise<void> {
+    const p = this.handleBall(ball, events);
+    this.track(p, 'ball follow-up');
+    return p;
+  }
+
+  private async handleBall(ball: BallMessage, events: string[]): Promise<void> {
     this.enqueueCommentary(ball);
     const { matchId, cycle, innings, over } = ball;
     if (ball.wicket && this.push?.enabled) this.track(this.push.notifyWicket(ball), 'wicket push');

@@ -83,6 +83,32 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 CREATE INDEX IF NOT EXISTS chat_match_idx ON chat_messages (match_id, id DESC);
 
+-- Lobbies: fan-made public or invite-only rooms beside the stadium chat (chat/rooms.ts)
+CREATE TABLE IF NOT EXISTS chat_rooms (
+  id          TEXT PRIMARY KEY,
+  match_id    TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  visibility  TEXT NOT NULL CHECK (visibility IN ('public', 'invite')),
+  invite_code TEXT NOT NULL UNIQUE,
+  owner_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS chat_rooms_match_idx ON chat_rooms (match_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS chat_room_members (
+  room_id   TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  user_id   UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (room_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS room_messages (
+  id         BIGSERIAL PRIMARY KEY,
+  room_id    TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS room_messages_idx ON room_messages (room_id, id DESC);
+
 -- G2: one AI (or template) summary per innings, written once by the simulator leader
 CREATE TABLE IF NOT EXISTS innings_summaries (
   match_id   TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,

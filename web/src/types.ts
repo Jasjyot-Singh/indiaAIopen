@@ -89,6 +89,18 @@ export interface User {
   role: 'fan' | 'admin';
 }
 
+export interface Room {
+  id: string;
+  matchId: string;
+  name: string;
+  visibility: 'public' | 'invite';
+  memberCount: number;
+  isOwner: boolean;
+  isMember: boolean;
+  inviteCode?: string;
+  createdAt: string;
+}
+
 export interface ChatMessage {
   id: number;
   matchId: string;

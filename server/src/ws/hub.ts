@@ -149,6 +149,7 @@ export class Hub {
 
   private async handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    if (url.pathname === '/ws/social') return; // handled by SocialHub (ws/social.ts)
     if (url.pathname !== '/ws') return reject(socket, 404, 'Not Found');
 
     const matchId = url.searchParams.get('matchId') ?? '';
