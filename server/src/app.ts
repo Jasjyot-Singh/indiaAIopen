@@ -49,6 +49,8 @@ export function createApp(deps: Deps) {
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:'],
           connectSrc: ["'self'", 'ws:', 'wss:'],
+          // the opening clip is the ICC's official video, embedded from its YouTube channel
+          frameSrc: ['https://www.youtube-nocookie.com'],
           workerSrc: ["'self'"],
           manifestSrc: ["'self'"],
           upgradeInsecureRequests: deps.config.NODE_ENV === 'production' ? [] : null,

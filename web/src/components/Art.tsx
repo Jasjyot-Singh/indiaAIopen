@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PHOTOS } from '../photos';
 
 /**
@@ -128,46 +128,127 @@ export function PlayerAvatar({ name, team, role, number, size = 44 }: { name: st
  * The match-centre hero: a daytime stadium with the batting side's batter mid-drive.
  * `batting` and `bowling` tint the players, so the art follows the live match.
  */
+/**
+ * The opening clip is the ICC's own video of this match (India v Pakistan, MCG, 23 Oct 2022),
+ * embedded from its official YouTube channel: the rights holder hosts and serves it, we never
+ * copy the footage. It opens on the winning moment, then the celebrations; we play the first 22 s.
+ */
 const INTRO = {
-  src: '/video/intro.mp4',
-  poster: '/video/intro-poster.jpg',
-  credit: 'Real cricket footage (club match, Essex) · Acabashi · CC BY-SA 4.0',
-  page: 'https://commons.wikimedia.org/wiki/File:Aythorpe_Roding_CC_v_Terling_CC,_Essex,_England_Video_4_bowler_hit_for_six.webm',
+  id: 'cXxfvdVFt58',
+  start: 0,
+  end: 22,
+  credit: 'Video: ICC (official) · India v Pakistan, MCG 2022',
+  page: 'https://www.youtube.com/watch?v=cXxfvdVFt58',
 };
+const YT_ORIGIN = 'https://www.youtube-nocookie.com';
+const introSrc = () =>
+  `${YT_ORIGIN}/embed/${INTRO.id}?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&iv_load_policy=3&disablekb=1&modestbranding=1&start=${INTRO.start}&end=${INTRO.end}&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
 const introAllowed = () =>
   typeof window !== 'undefined' &&
   !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
   !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 
-/**
- * Stadium hero. On the first open of a visit it plays a short clip of real (freely licensed)
- * cricket footage full-height, then crossfades to the stadium photo. Match footage of India v
- * Pakistan is copyrighted, so the clip is generic club cricket and is credited on screen.
- */
-export function StadiumPhoto({ caption }: { caption: string }) {
-  const p = PHOTOS['Melbourne Cricket Ground'];
-  const [clip, setClip] = useState(() => introAllowed() && sessionStorage.getItem('kb:intro') !== 'seen');
-  const end = () => {
-    sessionStorage.setItem('kb:intro', 'seen');
-    setClip(false);
-  };
+type Phase = 'clip' | 'versus' | 'stadium';
+const VERSUS_MS = 2900;
+
+/** Two teams' flags swing in from the wings in 3D and meet at "VS" (CSS 3D transforms, no library). */
+function Versus({ a, b }: { a: string; b: string }) {
   return (
-    <div className={`hero-photo ${clip ? 'clip' : ''}`}>
-      <img src={p.src} alt={caption} />
-      {clip && (
+    <div className="vs-stage" aria-hidden="true">
+      <div className="vs-floor" />
+      <div className="vs-team vs-a" style={{ ['--tc' as string]: teamColor(a).main }}>
+        <span className="vs-disc"><TeamCrest team={a} code={a.slice(0, 3).toUpperCase()} size={86} /></span>
+        <strong>{a}</strong>
+      </div>
+      <span className="vs-mark">VS</span>
+      <div className="vs-team vs-b" style={{ ['--tc' as string]: teamColor(b).main }}>
+        <span className="vs-disc"><TeamCrest team={b} code={b.slice(0, 3).toUpperCase()} size={86} /></span>
+        <strong>{b}</strong>
+      </div>
+      <div className="vs-flash" />
+    </div>
+  );
+}
+
+/**
+ * Stadium hero, one seamless stage. On the first open of a visit: the official match clip plays
+ * full-bleed under the score card; when the action ends the teams face off in 3D, and the stage
+ * crossfades to the stadium photo. The height never changes, so nothing below it jumps.
+ */
+export function StadiumPhoto({ caption, teams }: { caption: string; teams: [string, string] }) {
+  const p = PHOTOS['Melbourne Cricket Ground'];
+  const [phase, setPhase] = useState<Phase>(() => (introAllowed() && sessionStorage.getItem('kb:intro') !== 'seen' ? 'clip' : 'stadium'));
+  const [run, setRun] = useState(0); // remounts the player on replay
+  const frame = useRef<HTMLIFrameElement>(null);
+
+  const toVersus = useCallback(() => setPhase((ph) => (ph === 'clip' ? 'versus' : ph)), []);
+
+  // Clip: listen to the player's state over postMessage (no YouTube script is loaded). Ends on
+  // state 0 (ended), on a timer once it plays, or if it never starts (blocked, offline).
+  useEffect(() => {
+    if (phase !== 'clip') return;
+    let playing = false;
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin !== YT_ORIGIN || typeof e.data !== 'string') return;
+      try {
+        const d = JSON.parse(e.data) as { event?: string; info?: unknown };
+        const state = d.event === 'onStateChange' ? d.info : d.event === 'infoDelivery' ? (d.info as { playerState?: number } | null)?.playerState : undefined;
+        if (state === 1 && !playing) {
+          playing = true;
+          clearTimeout(never);
+          long = window.setTimeout(toVersus, (INTRO.end - INTRO.start + 1.5) * 1000);
+        }
+        if (state === 0) toVersus();
+      } catch { /* not ours */ }
+    };
+    window.addEventListener('message', onMsg);
+    const hello = window.setInterval(() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), YT_ORIGIN), 500);
+    const never = window.setTimeout(() => { if (!playing) toVersus(); }, 9000);
+    let long = 0;
+    return () => {
+      window.removeEventListener('message', onMsg);
+      clearInterval(hello);
+      clearTimeout(never);
+      clearTimeout(long);
+    };
+  }, [phase, run, toVersus]);
+
+  useEffect(() => {
+    if (phase !== 'versus') return;
+    sessionStorage.setItem('kb:intro', 'seen');
+    const t = window.setTimeout(() => setPhase('stadium'), VERSUS_MS);
+    return () => clearTimeout(t);
+  }, [phase]);
+
+  const skip = () => setPhase('versus');
+  const replay = () => {
+    setRun((r) => r + 1);
+    setPhase('clip');
+  };
+
+  return (
+    <div className={`hero-photo phase-${phase}`}>
+      <img className="hero-still" src={p.src} alt={caption} />
+      {phase === 'clip' && (
+        <div className="hero-video" key={run}>
+          <iframe ref={frame} src={introSrc()} title="Official ICC video: India v Pakistan, MCG 2022" allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" tabIndex={-1} />
+        </div>
+      )}
+      {phase === 'versus' && <Versus a={teams[0]} b={teams[1]} />}
+      {phase === 'clip' ? (
         <>
-          <video className="hero-video" src={INTRO.src} poster={INTRO.poster} autoPlay muted playsInline preload="auto" onEnded={end} onError={end} aria-label="Short clip of cricket action" />
           <span className="hero-live"><i aria-hidden="true" />Match centre</span>
-          <button className="hero-skip" onClick={end}>Skip</button>
+          <button className="hero-skip" onClick={skip}>Skip</button>
           <a className="hero-credit clip-credit" href={INTRO.page} target="_blank" rel="noreferrer">{INTRO.credit}</a>
         </>
-      )}
-      {!clip && (
+      ) : (
         <>
           <span className="hero-credit">Photo: {p.author} · {p.license}</span>
-          {introAllowed() && <button className="hero-replay" onClick={() => setClip(true)} aria-label="Play the cricket clip again">
-            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg> Clip
-          </button>}
+          {phase === 'stadium' && introAllowed() && (
+            <button className="hero-replay" onClick={replay} aria-label="Play the official match clip again">
+              <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg> Clip
+            </button>
+          )}
         </>
       )}
     </div>

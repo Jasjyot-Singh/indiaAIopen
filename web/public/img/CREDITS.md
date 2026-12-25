@@ -26,11 +26,7 @@ Player photos and the stadium photo come from Wikimedia Commons, used under the 
 
 ## Video
 
-| File | Source | Author | Licence |
-|---|---|---|---|
-| `/video/intro.mp4` (re-encoded, 10 s, no audio) | [Aythorpe Roding CC v Terling CC, Essex, England Video 4 bowler hit for six](https://commons.wikimedia.org/wiki/File:Aythorpe_Roding_CC_v_Terling_CC,_Essex,_England_Video_4_bowler_hit_for_six.webm) | Acabashi | CC BY-SA 4.0 |
-
-Generic club cricket footage: no broadcast footage of India v Pakistan is freely licensed, so none is used. The app links to the ICC's official highlights instead.
+The opening clip is the ICC's own video of this match, ["Raw vision: Behind the scenes of India's win over Pakistan | ICC T20 World Cup 2022"](https://www.youtube.com/watch?v=cXxfvdVFt58), **embedded** from the ICC's official YouTube channel (first 22 s, muted) through YouTube's no-cookie player. The footage is not copied, re-encoded or hosted here: the rights holder serves it, and the app credits and links it on screen.
 
 ## Head-to-head data
 
