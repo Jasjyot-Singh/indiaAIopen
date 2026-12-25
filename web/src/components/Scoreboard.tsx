@@ -3,7 +3,7 @@ import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import { computeScore, toBallLike } from '../score';
 import { ballChip, openPlayer, short } from '../ui';
-import { StadiumHero, StadiumPhoto, TeamCrest } from './Art';
+import { PlayerAvatar, StadiumHero, StadiumPhoto, TeamCrest } from './Art';
 
 export function Scoreboard({ store }: { store: LiveStore }) {
   const score = useLive(store, (s) => s.score);
@@ -43,9 +43,10 @@ export function Scoreboard({ store }: { store: LiveStore }) {
   const recorded = match?.source?.kind === 'recorded';
   const otherLine = score.innings === 2 && score.firstInnings ? `${score.firstInnings.runs}/${score.firstInnings.wickets}` : score.innings === 1 ? 'Yet to bat' : '';
   const phase = score.result ? 'Result' : score.inningsComplete && score.innings === 1 ? 'Innings break' : score.innings === 1 ? '1st innings' : '2nd innings';
-  const PlayerName = ({ name, strike }: { name: string; strike?: boolean }) => (
+  const PlayerName = ({ name, strike, team }: { name: string; strike?: boolean; team: string }) => (
     <button className="name link-btn plain" onClick={() => openPlayer(name)} aria-label={`${name}${strike ? ', on strike' : ''}: open profile`}>
-      {name}{strike && <span className="strike" aria-hidden="true">*</span>}
+      <PlayerAvatar name={name} team={team} size={32} />
+      <span>{name}{strike && <span className="strike" aria-hidden="true">*</span>}</span>
     </button>
   );
 
@@ -94,7 +95,7 @@ export function Scoreboard({ store }: { store: LiveStore }) {
               {[striker, nonStriker].map((p, i) =>
                 p ? (
                   <div key={p.name} className="player">
-                    <PlayerName name={p.name} strike={i === 0} />
+                    <PlayerName name={p.name} strike={i === 0} team={score.battingTeam} />
                     <span className="fig">{p.runs} <small>({p.balls})</small></span>
                   </div>
                 ) : null,
@@ -104,7 +105,7 @@ export function Scoreboard({ store }: { store: LiveStore }) {
               <div className="player bowler">
                 <span className="sb-label">Bowling</span>
                 <div className="player">
-                  <PlayerName name={bowler.name} />
+                  <PlayerName name={bowler.name} team={other} />
                   <span className="fig">{bowler.wickets}/{bowler.runs} <small>({bowler.overs})</small></span>
                 </div>
               </div>
