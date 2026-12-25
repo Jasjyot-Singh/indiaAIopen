@@ -19,6 +19,8 @@ const schema = z.object({
   // The brief requires at least one ball every 3 s.
   SIM_INTERVAL_MS: z.coerce.number().int().min(200).max(3000).default(2500),
   SIM_OVERS: z.coerce.number().int().min(1).max(20).default(5),
+  // What the demo match plays: 'simulated' (fictional, random) or a recorded real match, e.g. 'ind-pak-2022'.
+  SIM_SOURCE: z.string().default('simulated'),
   GROQ_API_KEY: z.string().optional(),
   GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
   // Separate model (and so a separate provider rate limit) for chat moderation.

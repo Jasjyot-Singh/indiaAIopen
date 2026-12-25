@@ -1,0 +1,116 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bowl, startTestServer, type TestServer } from './helpers.js';
+import { recordedSource, useSource } from '../src/sim/source.js';
+import { IND_PAK_2022 } from '../src/sim/recordings/indPak2022.js';
+import { computeScore } from '../src/score/compute.js';
+import { snapshot, type Delivery, type MatchState } from '../src/sim/engine.js';
+import type { BallMessage } from '../src/matches/repo.js';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const src = recordedSource(IND_PAK_2022 as any);
+const rng = () => 0.5;
+
+function playMatch(from: MatchState) {
+  const out: Array<{ d: Delivery; s: MatchState; events: string[] }> = [];
+  let s = from;
+  for (let i = 0; i < 400; i++) {
+    const r = src.step(s, 20, rng);
+    out.push({ d: r.delivery, s: r.state, events: r.events });
+    s = r.state;
+    if (s.matchComplete) break;
+  }
+  return out;
+}
+
+describe('recorded match source: India v Pakistan, T20 World Cup 2022 (real data)', () => {
+  const match = playMatch(src.initialState(1));
+  const inn = (n: number) => match.filter((x) => x.d.innings === n).map((x) => x.d);
+  const card = (n: number) => computeScore(inn(n).map((d) => ({ ...d, wicketType: d.wicketType, playerOut: d.playerOut })));
+
+  it('replays every delivery and reproduces the real result', () => {
+    expect(inn(1)).toHaveLength(126);
+    expect(inn(2)).toHaveLength(125);
+    const last = match.at(-1)!;
+    const snap = snapshot(last.s, 20, src.teams);
+    expect(snap.firstInnings).toMatchObject({ team: 'Pakistan', runs: 159, wickets: 8, overs: '20.0' });
+    expect(snap).toMatchObject({ battingTeam: 'India', runs: 160, wickets: 6, overs: '20.0', target: 160, result: 'India won by 4 wickets' });
+    expect(last.events).toContain('match_end');
+  });
+
+  it('takes over a match left mid-game by another source as a fresh cycle', () => {
+    const half = { ...src.initialState(7), recPos: undefined, runs: 33, wickets: 2, legalBalls: 20, deliveries: 21 } as MatchState;
+    const r = src.step(half, 20, rng);
+    expect(r.state).toMatchObject({ cycle: 8, innings: 1, runs: r.delivery.runsBat + r.delivery.extrasRuns, recPos: 1 });
+    expect(r.events).toContain('match_start');
+    expect(r.delivery.battingTeam).toBe('Pakistan');
+  });
+
+  it('matches the real scorecard figures', () => {
+    const pak = card(1);
+    const ind = card(2);
+    expect(pak.runs).toBe(159);
+    expect(ind.runs).toBe(160);
+    const kohli = ind.batters.find((b) => b.name === 'Virat Kohli')!;
+    expect(kohli).toMatchObject({ runs: 82, balls: 53, fours: 6, sixes: 4, out: false });
+    expect(pak.batters.find((b) => b.name === 'Shan Masood')).toMatchObject({ runs: 52, out: false });
+    expect(pak.batters.find((b) => b.name === 'Iftikhar Ahmed')).toMatchObject({ runs: 51 });
+    expect(pak.bowlers.find((b) => b.name === 'Arshdeep Singh')).toMatchObject({ wickets: 3, runs: 32, overs: '4.0' });
+    expect(pak.bowlers.find((b) => b.name === 'Hardik Pandya')).toMatchObject({ wickets: 3, runs: 30 });
+    // Real dismissal wording, with fielders.
+    expect(pak.batters.find((b) => b.name === 'Babar Azam')!.dismissal).toBe('lbw b Arshdeep Singh');
+    expect(ind.batters.find((b) => b.name === 'Dinesh Karthik')!.dismissal).toMatch(/^st Mohammad Rizwan b Mohammad Nawaz$/);
+    expect(pak.batters.find((b) => b.name === 'Mohammad Rizwan')!.dismissal).toMatch(/^c .+ b Arshdeep Singh$/);
+  });
+
+  it('numbers balls within overs like the live engine, and loops forever', () => {
+    for (const { d } of match) {
+      expect(d.ballInOver).toBeGreaterThanOrEqual(1);
+      expect(d.ballInOver).toBeLessThanOrEqual(6);
+    }
+    expect(match.filter((x) => x.events.includes('over_complete') && x.d.innings === 1)).toHaveLength(20);
+    const again = src.step(match.at(-1)!.s, 20, rng);
+    expect(again.events).toContain('match_start');
+    expect(again.delivery).toMatchObject({ cycle: 2, innings: 1, over: 1, batter: 'Mohammad Rizwan', bowler: 'Bhuvneshwar Kumar' });
+  });
+});
+
+describe('the app on the recorded match', () => {
+  let t: TestServer;
+  let balls: BallMessage[];
+  beforeAll(async () => {
+    t = await startTestServer({ config: { SIM_SOURCE: 'ind-pak-2022' } });
+    balls = (await bowl(t, 20)) as unknown as BallMessage[];
+    await new Promise((r) => setTimeout(r, 4100));
+  }, 30_000);
+  afterAll(async () => {
+    await t.close();
+    useSource('simulated');
+  });
+
+  it('streams the real deliveries with sequence numbers and real names', async () => {
+    expect(balls.map((b) => b.seq)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+    expect(balls[0]).toMatchObject({ batter: 'Mohammad Rizwan', bowler: 'Bhuvneshwar Kumar', battingTeam: 'Pakistan' });
+    const m = (await t.http.get('/api/matches/demo')).body;
+    expect(m.match).toMatchObject({ teamA: 'Pakistan', teamB: 'India', oversPerInnings: 20 });
+    expect(m.match.source).toMatchObject({ kind: 'recorded', venue: expect.stringContaining('Melbourne') });
+  });
+
+  it('builds profiles and squads for the real players', async () => {
+    const res = (await t.http.get('/api/matches/demo/players')).body;
+    expect(res.squads.map((s: { team: string }) => s.team)).toEqual(['Pakistan', 'India']);
+    expect(res.players).toHaveLength(22);
+    const p = (await t.http.get('/api/matches/demo/players/Virat%20Kohli')).body;
+    expect(p.player.team).toBe('India');
+  });
+
+  it('answers questions about the match players, and still refuses careers and predictions', async () => {
+    const ask = async (question: string) => (await t.http.post('/api/matches/demo/ask').send({ question })).body;
+    const babar = await ask('How many runs did Babar Azam score?');
+    expect(babar.source).toBe('rules');
+    expect(babar.answer).toMatch(/Babar Azam/);
+    const toss = await ask('Who won the toss?');
+    expect(toss.answer).toMatch(/India won the toss/);
+    expect((await ask("What is Virat Kohli's career average?")).source).toBe('refusal');
+    expect((await ask('What did Dhoni score?')).source).toBe('refusal');
+  });
+});

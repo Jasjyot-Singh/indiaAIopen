@@ -3,7 +3,8 @@ import type { Db } from '../db/pool.js';
 import type { Store } from '../infra/store.js';
 import { channelFor, controlChannel } from '../ws/channels.js';
 import { toBallMessage, type BallMessage, type BallRow } from '../matches/repo.js';
-import { initialState, snapshot, step, type MatchState, type Rng } from './engine.js';
+import { snapshot, type MatchState, type Rng } from './engine.js';
+import { matchSource } from './source.js';
 
 export type SimCommand =
   | { action: 'pause' }
@@ -190,7 +191,7 @@ export class Simulator {
     );
     if (!rows[0]) return;
     if (!rows[0].sim_state || !rows[0].sim_state.cycle) {
-      await this.o.db.query('UPDATE matches SET sim_state = $2 WHERE id = $1', [this.o.matchId, JSON.stringify({ ...initialState(rows[0].cycle), matchComplete: true, inningsComplete: true })]);
+      await this.o.db.query('UPDATE matches SET sim_state = $2 WHERE id = $1', [this.o.matchId, JSON.stringify({ ...matchSource().initialState(rows[0].cycle), matchComplete: true, inningsComplete: true })]);
     }
     this.log(`reset: cycle ${rows[0].cycle} ended`);
     await this.o.onReset?.(rows[0].cycle);
@@ -237,20 +238,21 @@ export class Simulator {
     if (!m) throw new Error(`match ${this.o.matchId} not found`);
     if (Number(m.sim_epoch) !== this.epoch) throw new LostLeadership();
 
-    const prev = m.sim_state?.cycle ? m.sim_state : initialState(m.cycle);
-    const { delivery: d, state, events } = step(prev, m.overs_per_innings, this.rng);
+    const src = matchSource();
+    const prev = m.sim_state?.cycle ? m.sim_state : src.initialState(m.cycle);
+    const { delivery: d, state, events } = src.step(prev, m.overs_per_innings, this.rng);
     if (d.cycle !== m.cycle || d.innings !== m.innings || d.over !== m.current_over) events.unshift('over_start');
 
     const seq = Number(m.last_seq) + 1;
-    const score = snapshot(state, m.overs_per_innings);
+    const score = snapshot(state, m.overs_per_innings, src.teams);
     const ins = await c.query<BallRow>(
       `INSERT INTO balls (match_id, seq, cycle, innings, over, ball_in_over, batting_team, batter, non_striker, bowler,
-                          runs_bat, extras_type, extras_runs, is_legal, wicket_type, player_out, score, events, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, clock_timestamp())
+                          runs_bat, extras_type, extras_runs, is_legal, wicket_type, player_out, score, events, fielder, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19, clock_timestamp())
        RETURNING *`,
       [
         this.o.matchId, seq, d.cycle, d.innings, d.over, d.ballInOver, d.battingTeam, d.batter, d.nonStriker, d.bowler,
-        d.runsBat, d.extrasType, d.extrasRuns, d.isLegal, d.wicketType, d.playerOut, JSON.stringify(score), events,
+        d.runsBat, d.extrasType, d.extrasRuns, d.isLegal, d.wicketType, d.playerOut, JSON.stringify(score), events, d.fielder ?? null,
       ],
     );
     await c.query(

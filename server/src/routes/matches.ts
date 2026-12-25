@@ -13,6 +13,8 @@ import type { InningsSummary } from '../ai/summary.js';
 import type { Db } from '../db/pool.js';
 import type { Llm } from '../ai/llm.js';
 import { findPlayer, type HighlightType } from '../players/stats.js';
+import { matchSource } from '../sim/source.js';
+import { squads } from '../sim/teams.js';
 
 const MAX_BALLS_PAGE = 5000;
 
@@ -74,7 +76,8 @@ const simulateBody = z.discriminatedUnion('action', [
 ]);
 
 function matchSummary(m: MatchRow) {
-  return { id: m.id, title: m.title, teamA: m.team_a, teamB: m.team_b, status: m.status, oversPerInnings: m.overs_per_innings, lastSeq: m.last_seq };
+  const src = matchSource();
+  return { id: m.id, title: m.title, teamA: m.team_a, teamB: m.team_b, status: m.status, oversPerInnings: m.overs_per_innings, lastSeq: m.last_seq, source: { kind: src.kind, ...src.info } };
 }
 
 export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator, push, askCache, players }: Deps) {
@@ -216,6 +219,7 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
     const data = await players.data(m.id);
     res.json({
       window: data.window,
+      squads: squads().map((t) => ({ team: t.name, short: t.short, players: t.players, bowlers: t.bowlers ?? t.players.slice(-5) })),
       players: [...data.profiles.values()].map((p) => ({
         name: p.name, team: p.team, short: p.short, role: p.role, battingPosition: p.battingPosition,
         batting: { innings: p.batting.innings, runs: p.batting.runs, strikeRate: p.batting.strikeRate, sixes: p.batting.sixes, highest: p.batting.highest },

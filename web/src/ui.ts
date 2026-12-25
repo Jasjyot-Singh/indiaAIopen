@@ -23,7 +23,7 @@ export function fallbackLine(b: Ball): string {
   return `${b.bowler} to ${b.batter}: ${c.spoken}.`;
 }
 
-export const SHORT: Record<string, string> = { 'Mumbai Mavericks': 'MUM', 'Chennai Chargers': 'CHE' };
+export const SHORT: Record<string, string> = { 'Mumbai Mavericks': 'MUM', 'Chennai Chargers': 'CHE', India: 'IND', Pakistan: 'PAK' };
 export const short = (team: string) => SHORT[team] ?? team.slice(0, 3).toUpperCase();
 
 export function timeAgo(ms: number): string {

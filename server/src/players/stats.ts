@@ -1,7 +1,7 @@
 import type { BallMessage } from '../matches/repo.js';
 import { toBallLike } from '../matches/repo.js';
 import { computeScore, formatOvers } from '../score/compute.js';
-import { TEAMS, bowlersOf } from '../sim/teams.js';
+import { bowlersOf, squads } from '../sim/teams.js';
 import { shotFor, type Shot } from './shot.js';
 
 /**
@@ -116,11 +116,11 @@ export interface StatsWindow {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-export const ALL_PLAYERS = TEAMS.flatMap((t) => t.players.map((name, i) => ({ name, team: t.name, short: t.short, position: i + 1, bowls: bowlersOf(t).includes(name) })));
+export const allPlayerMeta = () => squads().flatMap((t) => t.players.map((name, i) => ({ name, team: t.name, short: t.short, position: i + 1, bowls: bowlersOf(t).includes(name) })));
 
 export function findPlayer(name: string) {
   const n = name.trim().toLowerCase();
-  return ALL_PLAYERS.find((p) => p.name.toLowerCase() === n) ?? null;
+  return allPlayerMeta().find((p) => p.name.toLowerCase() === n) ?? null;
 }
 
 /** "caught b X" / "b X" / "lbw b X" / "run out" (computeScore's wording) -> dismissal kind. */
@@ -128,7 +128,9 @@ export function howOut(dismissal: string | null): string {
   const d = dismissal ?? '';
   if (d.startsWith('run out')) return 'run out';
   if (d.startsWith('lbw')) return 'lbw';
-  if (d.startsWith('caught')) return 'caught';
+  if (d.startsWith('caught') || d.startsWith('c ')) return 'caught';
+  if (d.startsWith('st ')) return 'stumped';
+  if (d.startsWith('hit wicket')) return 'hit wicket';
   if (d.startsWith('b ')) return 'bowled';
   return 'other';
 }
@@ -202,7 +204,7 @@ export function buildProfiles(balls: BallMessage[]): Map<string, PlayerProfile> 
   }
 
   const out = new Map<string, PlayerProfile>();
-  for (const p of ALL_PLAYERS) {
+  for (const p of allPlayerMeta()) {
     const bi = bat.get(p.name) ?? [];
     const bw = bowl.get(p.name) ?? [];
     const ex = extra.get(p.name) ?? { dots: 0, fours: 0, sixes: 0, wides: 0, noBalls: 0 };

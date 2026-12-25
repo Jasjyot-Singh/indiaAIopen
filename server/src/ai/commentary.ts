@@ -29,7 +29,7 @@ export function ballFacts(b: BallMessage) {
     bowler: b.bowler,
     battingTeam: b.battingTeam,
     outcome: b.wicket
-      ? `WICKET: ${b.wicket.playerOut} out, ${b.wicket.type === 'caught' ? 'caught (fielder unknown, do not name one)' : b.wicket.type}${b.wicket.type === 'run out' ? '' : `, bowler ${b.bowler}`}`
+      ? `WICKET: ${b.wicket.playerOut} out, ${wicketWords(b.wicket)}${b.wicket.type === 'run out' ? '' : `, bowler ${b.bowler}`}`
       : b.extrasType === 'wide'
         ? `wide, ${b.extrasRuns} extra`
         : b.extrasType === 'noball'
@@ -78,12 +78,22 @@ export function cleanLine(raw: string): string {
 
 const pick = <T>(arr: T[], seq: number) => arr[seq % arr.length];
 
+function wicketWords(w: NonNullable<BallMessage['wicket']>): string {
+  if (w.type === 'caught') return w.fielder ? `caught by ${w.fielder}` : 'caught (fielder unknown, do not name one)';
+  if (w.type === 'stumped') return w.fielder ? `stumped by ${w.fielder}` : 'stumped';
+  if (w.type === 'run out') return w.fielder ? `run out by ${w.fielder}` : 'run out';
+  return w.type;
+}
+
 export function templateLine(b: BallMessage): string {
   const { batter: bat, bowler: bowl, seq } = b;
   if (b.wicket) {
     const how: Record<string, string[]> = {
       bowled: [`Bowled him! ${bowl} crashes through and ${b.wicket.playerOut} has to go.`, `Timber! ${bowl} knocks back the stumps of ${b.wicket.playerOut}.`],
-      caught: [`Caught! ${b.wicket.playerOut} picks out the fielder and ${bowl} strikes.`, `In the air... and taken! ${bowl} gets ${b.wicket.playerOut}.`],
+      caught: [b.wicket.fielder ? `Caught! ${b.wicket.playerOut} finds ${b.wicket.fielder} and ${bowl} strikes.` : `Caught! ${b.wicket.playerOut} picks out the fielder and ${bowl} strikes.`, `In the air... and taken! ${bowl} gets ${b.wicket.playerOut}.`],
+      'caught and bowled': [`Caught and bowled! ${bowl} takes the return catch to remove ${b.wicket.playerOut}.`],
+      stumped: [`Stumped! ${b.wicket.playerOut} is beaten, and ${b.wicket.fielder ?? 'the keeper'} whips the bails off.`],
+      'hit wicket': [`Hit wicket! ${b.wicket.playerOut} dislodges the bails.`],
       lbw: [`Plumb in front! ${b.wicket.playerOut} is trapped lbw by ${bowl}.`],
       'run out': [`Run out! A mix-up and ${b.wicket.playerOut} is short of the crease.`],
     };

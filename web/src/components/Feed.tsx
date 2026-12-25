@@ -1,10 +1,11 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import type { Ball, InningsSummary } from '../types';
 import { ballChip, fallbackLine, overBall } from '../ui';
 
 const SHOWN = 60;
+const COLLAPSED = 5;
 
 export function SummaryCard({ s }: { s: InningsSummary }) {
   return (
@@ -46,10 +47,13 @@ const BallRow = memo(function BallRow({ b }: { b: Ball }) {
 });
 
 export function Feed({ store }: { store: LiveStore }) {
+  const recorded = useLive(store, (s) => s.match?.source?.kind === 'recorded');
   const balls = useLive(store, (s) => s.balls);
   const summaries = useLive(store, (s) => s.summaries);
   const replaying = useLive(store, (s) => s.replaying);
-  const recent = balls.slice(-SHOWN).reverse();
+  const [open, setOpen] = usePanel('kb:panel:feed', true);
+  const [all, setAll] = useState(false);
+  const recent = balls.slice(-(all ? SHOWN : COLLAPSED)).reverse();
 
   if (!balls.length) {
     return (
@@ -68,12 +72,42 @@ export function Feed({ store }: { store: LiveStore }) {
       else items.push(<li key={`e-${b.seq}`} className="feed-divider">End of innings: {b.score.battingTeam} {b.score.runs}/{b.score.wickets}</li>);
     }
     items.push(<BallRow key={b.seq} b={b} />);
-    if (b.events.includes('match_start')) items.push(<li key={`m-${b.seq}`} className="feed-divider">Game {b.cycle} started</li>);
+    if (b.events.includes('match_start')) items.push(<li key={`m-${b.seq}`} className="feed-divider">{recorded ? `Replay ${b.cycle}: first ball` : `Game ${b.cycle} started`}</li>);
   }
 
   return (
-    <section aria-label="Ball by ball">
-      <ol className="feed">{items}</ol>
+    <section className="panel" aria-labelledby="feed-h">
+      <header className="panel-head">
+        <h2 id="feed-h">Ball-by-ball commentary</h2>
+        <span className="panel-count">{overBall(balls.at(-1)!)} ov</span>
+        <button className="panel-toggle" aria-expanded={open} aria-controls="feed-body" onClick={() => setOpen(!open)}>
+          {open ? 'Hide' : 'Show'}
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className={open ? 'up' : ''}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </header>
+      {open && (
+        <div id="feed-body">
+          <ol className="feed">{items}</ol>
+          {balls.length > COLLAPSED && (
+            <button className="panel-more" onClick={() => setAll(!all)} aria-expanded={all}>
+              {all ? 'Show fewer balls' : `Show the last ${Math.min(SHOWN, balls.length)} balls`}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
+}
+
+/** A collapsible panel's open state, remembered per device. */
+export function usePanel(key: string, initial: boolean): [boolean, (v: boolean) => void] {
+  const [open, setOpenState] = useState(() => {
+    const v = localStorage.getItem(key);
+    return v === null ? initial : v === '1';
+  });
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    localStorage.setItem(key, v ? '1' : '0');
+  };
+  return [open, setOpen];
 }

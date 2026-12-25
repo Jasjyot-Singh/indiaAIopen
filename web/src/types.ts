@@ -39,7 +39,7 @@ export interface Ball {
   extrasRuns: number;
   runs: number;
   isLegal: boolean;
-  wicket: { type: string; playerOut: string } | null;
+  wicket: { type: string; playerOut: string; fielder?: string | null } | null;
   events: string[];
   commentary: string | null;
   commentarySource: string | null;
@@ -55,6 +55,7 @@ export interface MatchSummary {
   status: string;
   oversPerInnings: number;
   lastSeq: number;
+  source?: { kind: 'simulated' | 'recorded'; title: string; event?: string; venue?: string; date?: string; toss?: string; playerOfMatch?: string; source?: string };
 }
 
 export interface PredictionWindow {

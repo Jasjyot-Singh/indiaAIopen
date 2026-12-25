@@ -21,9 +21,10 @@ Cricket fans in India follow matches on their phones, often on patchy networks, 
 
 ## The demo match
 
-- **Always live:** a built-in simulator plays **Mumbai Mavericks vs Chennai Chargers** (fictional teams, 5 overs a side) under the match id `demo`. It bowls a ball every 2.5 s and starts a new game automatically, forever.
+- **Always live, on a real match:** the live app replays **India v Pakistan, ICC Men's T20 World Cup 2022, Melbourne Cricket Ground (23 Oct 2022)** ball by ball under the match id `demo`: Pakistan 159/8, India 160/6, Kohli 82* off 53, India won by 4 wickets on the last ball. It bowls a ball every 2.5 s and replays the match again when it ends, forever. Data from Cricsheet (ODC-By).
+- **Simulator:** a built-in engine with fictional teams (Mumbai Mavericks vs Chennai Chargers, 5 overs a side) is still there (`SIM_SOURCE=simulated`). It drives all the automated tests.
 - **Real cricket rules:** wides and no-balls (which are not legal deliveries), byes, wickets, strike rotation, the innings break, the chase and the result.
-- **Why fictional:** there are no licensing issues, and the AI can't fall back on remembered career stats of real players. Every number it uses must come from this app's data.
+- **AI stays grounded on real players:** Ask answers about what players did in this match and refuses career or other-match questions, so the model can't use remembered stats. Every number it uses must come from this app's data.
 
 ## Features
 
@@ -81,7 +82,7 @@ Cricket fans in India follow matches on their phones, often on patchy networks, 
 - **Theme:** light cyan-blue and white, with a brand gradient header, white cards with soft shadows, and pill tabs.
 - **Event colours used everywhere:** amber for fours, violet for sixes, red for wickets, teal for extras.
 - **Layout:** on phones, an illustrated stadium hero with the score card overlapping it and a floating bottom tab bar within thumb reach. On desktop, two columns: the match on the left, and predict, chat and Ask on the right.
-- **Original art:** the stadium, team crests and player avatars are inline SVG made for this app. There are no stock photos: the players are fictional, and real match photos are copyrighted.
+- **Real photos, licensed:** the MCG hero and player photos are freely licensed Wikimedia Commons images, credited in the app and in `web/public/img/CREDITS.md`. Players without a free photo, and the fictional simulator teams, use the original SVG avatars. Replays use the real batter's and bowler's photos as markers on the field.
 - **Accessible:**
   - labelled controls;
   - keyboard-navigable tabs;
@@ -124,7 +125,7 @@ The patterns were studied in other apps and redrawn; nothing was copied.
 
 ## What's simulated, and limits
 
-- **Simulated:** the match and its players. Everything shown about them comes from that simulated data.
-- **Replays are animations, not video.** Shot directions follow the commentary when it names a fielding position; otherwise they are derived consistently from the ball.
-- **Stats window:** profiles cover the games the demo keeps, about the last 20.
+- **Real vs derived:** every delivery, run, wicket, fielder and dismissal is from the real match. The commentary wording is generated (AI or templates) from those facts, not the original broadcast.
+- **Replays are animations, not video.** The real data has no shot direction, so directions follow the commentary when it names a fielding position; otherwise they are derived consistently from the ball.
+- **Stats window:** with the real match, profiles cover the current replay so far. With the simulator, they cover the games kept (about the last 20).
 - **Hosting:** the database runs on a free tier, which can suspend compute after its monthly hours are used up.

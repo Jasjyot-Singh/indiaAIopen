@@ -13,6 +13,7 @@ primary_region = "sin"      # Singapore: ~55 ms to Upstash Mumbai, close to fans
   SIM_AUTOSTART = "true"
   SIM_INTERVAL_MS = "2500"
   SIM_OVERS = "5"
+  SIM_SOURCE = "ind-pak-2022"
   # Groq free tier: ~1000 requests/day and a small tokens-per-minute limit per model.
   LLM_RPM = "20"
   LLM_DAILY_CAP = "900"

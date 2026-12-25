@@ -61,7 +61,7 @@ export const api = {
   ask: (id: string, question: string) => request<AskResult>('POST', `${m(id)}/ask`, { question }, { timeoutMs: 15_000 }),
   catchup: (id: string, since: number) => request<Catchup>('GET', `${m(id)}/catchup?since=${since}`),
 
-  players: (id: string) => request<{ window: StatsWindow; players: PlayerRow[] }>('GET', `${m(id)}/players`),
+  players: (id: string) => request<{ window: StatsWindow; players: PlayerRow[]; squads: Array<{ team: string; short: string; players: string[]; bowlers: string[] }> }>('GET', `${m(id)}/players`),
   player: (id: string, name: string) =>
     request<{ window: StatsWindow; player: PlayerProfile; summary: PlayerSummary; highlights: Highlight[] }>('GET', `${m(id)}/players/${encodeURIComponent(name)}`, undefined, { timeoutMs: 15_000 }),
   highlights: (id: string, opts: { type?: HighlightType | 'all'; before?: number; limit?: number } = {}) =>

@@ -128,7 +128,7 @@ describe('AI player summary is verified', () => {
   let t: TestServer;
   beforeAll(async () => {
     const llm = new FakeLlm((o) => {
-      if (o.purpose !== 'summary' || !o.user.includes('fictional demo player')) return 'ok';
+      if (o.purpose !== 'summary' || !o.user.includes('| Batting |') || !o.user.startsWith('FACTS:')) return 'ok';
       const batting = o.user.split('\n').find((l) => l.includes('| Batting |'))!;
       const id = batting.split(' | ')[0];
       const runs = batting.split(' | ')[2].match(/^\d+/)![0];

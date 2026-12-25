@@ -48,9 +48,11 @@ CREATE TABLE IF NOT EXISTS balls (
   events       TEXT[] NOT NULL DEFAULT '{}',
   commentary   TEXT,
   commentary_source TEXT,
+  fielder      TEXT,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (match_id, seq)
 );
+ALTER TABLE balls ADD COLUMN IF NOT EXISTS fielder TEXT;
 CREATE INDEX IF NOT EXISTS balls_innings_idx ON balls (match_id, cycle, innings, over);
 
 CREATE TABLE IF NOT EXISTS predictions (

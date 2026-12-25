@@ -19,6 +19,7 @@ export interface BallRow {
   is_legal: boolean;
   wicket_type: string | null;
   player_out: string | null;
+  fielder?: string | null;
   score: ScoreSnapshot;
   events: string[];
   commentary: string | null;
@@ -44,7 +45,7 @@ export interface BallMessage {
   extrasRuns: number;
   runs: number;
   isLegal: boolean;
-  wicket: { type: string; playerOut: string } | null;
+  wicket: { type: string; playerOut: string; fielder?: string | null } | null;
   events: string[];
   commentary: string | null;
   commentarySource: string | null;
@@ -70,7 +71,7 @@ export function toBallMessage(r: BallRow): BallMessage {
     extrasRuns: r.extras_runs,
     runs: r.runs_bat + r.extras_runs,
     isLegal: r.is_legal,
-    wicket: r.wicket_type && r.player_out ? { type: r.wicket_type, playerOut: r.player_out } : null,
+    wicket: r.wicket_type && r.player_out ? { type: r.wicket_type, playerOut: r.player_out, fielder: r.fielder ?? null } : null,
     events: r.events,
     commentary: r.commentary,
     commentarySource: r.commentary_source,
@@ -90,6 +91,7 @@ export const toBallLike = (b: BallMessage): BallLike => ({
   bowler: b.bowler,
   wicketType: b.wicket?.type ?? null,
   playerOut: b.wicket?.playerOut ?? null,
+  fielder: b.wicket?.fielder ?? null,
 });
 
 export interface MatchRow {

@@ -1,7 +1,7 @@
 import { TEAMS, bowlersOf, type Team } from './teams.js';
 
 export type ExtrasType = 'wide' | 'noball' | 'legbye' | 'bye';
-export type WicketType = 'bowled' | 'caught' | 'lbw' | 'run out';
+export type WicketType = 'bowled' | 'caught' | 'lbw' | 'run out' | 'stumped' | 'caught and bowled' | 'hit wicket';
 
 export interface MatchState {
   cycle: number;
@@ -19,6 +19,8 @@ export interface MatchState {
   matchComplete: boolean;
   result: string | null;
   firstInnings: { team: string; runs: number; wickets: number; overs: string } | null;
+  /** Recorded matches only: index of the next delivery in this innings. */
+  recPos?: number;
 }
 
 export interface Delivery {
@@ -36,6 +38,8 @@ export interface Delivery {
   isLegal: boolean;
   wicketType: WicketType | null;
   playerOut: string | null;
+  /** Catcher / stumper / run-out fielder, when the source knows it (recorded matches). */
+  fielder?: string | null;
 }
 
 export interface ScoreSnapshot {
@@ -276,7 +280,7 @@ export function step(prev: MatchState, oversPerInnings: number, rng: Rng, teams:
   return { delivery: d, state: s, events };
 }
 
-function resultText(s: MatchState, teams: [Team, Team]): string {
+export function resultText(s: MatchState, teams: [Team, Team]): string {
   const batting = teams[s.battingIdx].name;
   const fielding = teams[1 - s.battingIdx].name;
   const target = s.target!;

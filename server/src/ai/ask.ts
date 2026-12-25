@@ -2,7 +2,8 @@ import type { Llm } from './llm.js';
 import { buildFacts, factText, numbersIn, type Fact, type MatchContext } from './facts.js';
 
 export { numbersIn };
-import { TEAMS } from '../sim/teams.js';
+import { allPlayers } from '../sim/teams.js';
+import { matchSource } from '../sim/source.js';
 
 /**
  * Ask the match, with Receipts.
@@ -28,19 +29,33 @@ export interface AskResult {
 
 export const ASK_MAX_LEN = 300;
 
-const PLAYERS = TEAMS.flatMap((t) => t.players);
 
-// Real cricketers and franchises: this match is fictional, so any question about them is out of scope.
+// Real cricketers and franchises. Players in the current squads are removed from the question first
+// (see scopeText), so a recorded real match can be asked about its own players, never their careers.
 const REAL_WORLD = /\b(kohli|virat|dhoni|sachin|tendulkar|bumrah|shubman|gill|rishabh|pant|jadeja|hardik|pandya|babar|warner|stokes|cummins|starc|williamson|buttler|rashid khan|ashwin|shami|siraj|gayle|de villiers|ponting|lara|bradman|ganguly|dravid|sehwag|yuvraj|suryakumar|shreyas|rohit sharma|kl rahul|ipl|bcci|icc|world cup|indians|super kings|royal challengers|knight riders|sunrisers|capitals|csk|rcb|kkr|srh|odi|test match|ashes)\b/i;
 const OUT_OF_SCOPE = /\b(career|all[- ]time|ever|record|history|last season|last year|yesterday|tomorrow|next match|weather|rain|pitch report|toss|salary|net worth|born|age|wife|girlfriend|ranking|tickets?|stadium|venue|umpire|drs|replay|injur(y|ed))\b/i;
 const SPECULATION = /\b(who will win|who'?s going to win|will (they|[a-z]+) win|win(ning)? (chance|probability|prediction)|predict|odds|bet(ting)?|favourites?|favorites?|jeetega|kaun jeet)\b/i;
 
 const norm = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}\s.]/gu, ' ').replace(/\s+/g, ' ').trim();
 
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The question with this match's own players (and, for a recorded match, its event words) blanked out. */
+export function scopeText(question: string): string {
+  let t = ` ${question.toLowerCase()} `;
+  for (const p of allPlayers()) {
+    const full = p.toLowerCase();
+    for (const part of [full, ...full.split(' ').filter((w) => w.length > 2)]) t = t.replace(new RegExp(`\\b${esc(part)}\\b`, 'g'), ' ');
+  }
+  if (matchSource().kind === 'recorded') t = t.replace(/\b(world cup|icc|t20|stadium|venue|toss|mcg|melbourne)\b/g, ' ');
+  return t;
+}
+
 export function playerIn(question: string): string | null {
   const q = norm(question);
-  for (const full of PLAYERS) if (q.includes(full.toLowerCase())) return full;
-  for (const full of PLAYERS) {
+  const players = allPlayers();
+  for (const full of players) if (q.includes(full.toLowerCase())) return full;
+  for (const full of players) {
     for (const part of full.toLowerCase().split(' ')) if (new RegExp(`\\b${part}\\b`).test(q)) return full;
   }
   return null;
@@ -123,7 +138,7 @@ function ruleAnswer(question: string, ctx: MatchContext, facts: Fact[]): RuleAns
   return null;
 }
 
-const SYSTEM = `You answer fans' questions about ONE simulated cricket match using ONLY the numbered FACTS.
+const SYSTEM = `You answer fans' questions about ONE cricket match using ONLY the numbered FACTS.
 Rules:
 - Every number you write must appear in a fact you cite. Write numbers as digits.
 - Do not calculate new numbers (no sums, differences, averages or projections) unless the number is already in a fact.
@@ -162,7 +177,16 @@ export async function askMatch(ctx: MatchContext, question: string, llm: Llm): P
     if (state) return done(`I don't predict results, only report them. Right now: ${state.value}.`, [state], 'rules');
     return done(refusal(ctx, 'scope'), [], 'refusal');
   }
-  if (REAL_WORLD.test(question) || OUT_OF_SCOPE.test(question)) return done(refusal(ctx, 'scope'), [], 'refusal');
+  const scoped = scopeText(question);
+  if (REAL_WORLD.test(scoped) || OUT_OF_SCOPE.test(scoped)) return done(refusal(ctx, 'scope'), [], 'refusal');
+  if (/\b(toss)\b/i.test(question)) {
+    const toss = facts.find((f) => f.label === 'Toss');
+    if (toss) return done(`${toss.value}.`, [toss], 'rules');
+  }
+  if (/\b(venue|stadium|where|ground)\b/i.test(question) && matchSource().kind === 'recorded') {
+    const m = facts.find((f) => f.label === 'Match');
+    if (m) return done(`It's being replayed from ${matchSource().info.venue}, ${matchSource().info.date}.`, [m], 'rules');
+  }
 
   const rule = ruleAnswer(question, ctx, facts);
   if (rule) return done(rule.answer, rule.facts, 'rules');

@@ -10,7 +10,11 @@ A real-time cricket match centre with AI:
 - AI innings summaries and wicket push alerts;
 - **player profiles** (batting, bowling, wagon wheel, form, a verified AI summary) and a **highlights reel** with animated replays.
 
-It's an installable, offline-capable PWA. An always-live demo match (`demo`) is driven by a built-in simulator that loops forever.
+It's an installable, offline-capable PWA. The always-live match (`demo`) loops forever, one ball every ≤ 3 s. It has two sources:
+- **Recorded real match (what the live app runs):** India v Pakistan, ICC Men's T20 World Cup 2022, MCG, 23 Oct 2022 (Kohli 82*, India won by 4 wickets). Every real delivery, with real batters, bowlers, fielders and dismissals, is replayed through the same pipeline as live data. Sequencing, WebSocket fan-out, predictions, chat, AI commentary, Ask, summaries, player profiles and highlights all run on it. `SIM_SOURCE=ind-pak-2022`.
+- **Simulator (default; used by the tests):** a seeded engine with fictional squads. `SIM_SOURCE=simulated`.
+
+Ball-by-ball data: [Cricsheet](https://cricsheet.org) (match 1298150, ODC-By 1.0). Player and stadium photos: Wikimedia Commons, freely licensed; authors and licences are listed in [web/public/img/CREDITS.md](web/public/img/CREDITS.md) and shown in the app. Four players have no free photo and get an illustrated avatar. There is no video: replays are animated from the ball data.
 
 **Live app:** https://krikbuzz-live-js.fly.dev. One origin serves the PWA, the REST API (`/api/...`) and the WebSocket (`wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`).
 
@@ -48,7 +52,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (212 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (219 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -64,7 +68,8 @@ See [`server/.env.example`](server/.env.example). Without an LLM key the app sti
 | `REDIS_URL` | Redis (Upstash in production). Optional for one instance; required for 2+ |
 | `JWT_SECRET` | 32+ random characters |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | The only way an admin account is created |
-| `SIM_INTERVAL_MS`, `SIM_OVERS` | Simulator cadence (≤ 3000 ms) and overs per innings |
+| `SIM_SOURCE` | `ind-pak-2022` (recorded real match, used live) or `simulated` (default) |
+| `SIM_INTERVAL_MS`, `SIM_OVERS` | Ball cadence (≤ 3000 ms) and overs per innings (the recorded match always uses 20) |
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_MODERATION_MODEL` | LLM for the AI features (separate moderation model, so a separate rate limit) |
 | `LLM_RPM`, `LLM_DAILY_CAP` | Shared budgets; commentary is capped so Ask and summaries always keep quota |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push wicket alerts (optional) |
@@ -133,6 +138,8 @@ WebSocket message types:
 | Bonus | Push notification for wickets | ✅ | `day2.test.ts` (one push per wicket per subscriber, dead endpoints pruned, stub push service); real delivery needs a browser with push support (on iPhone, add to Home Screen first) |
 | Extra | **Player profiles** | ✅ | `players.test.ts`: every total reconciles with the raw balls (runs, wickets, bowler runs, balls faced); unknown players 404; AI summary kept only when its numbers are in its receipts |
 | Extra | **Highlights reel with animated replays** | ✅ | `players.test.ts`: one highlight per six/four/wicket, newest first, paging, sixes land over the rope; replay direction follows the commentary when it names a fielding position |
+| Extra | **Real recorded match** (IND v PAK, T20 WC 2022) | ✅ | `recorded.test.ts`: replays all 251 deliveries and reproduces the real scorecard (PAK 159/8, IND 160/6, Kohli 82* off 53, Arshdeep 3/32, real dismissals like "st Mohammad Rizwan b Mohammad Nawaz"), loops, takes over a running match as a new cycle; Ask answers about real players and refuses career questions |
+| Extra | Cleaner mobile layout | ✅ | commentary and highlights are titled, collapsible panels (state remembered); scorecard has an innings switch, compact tables, and folding fall-of-wickets and runs-per-over sections; browser E2E |
 | Bonus | Offline PWA scorecard | ✅ | service worker + saved snapshot; browser E2E reloads offline and shows the last scorecard |
 | Bonus | Voice Ask (English / Hindi) | ✅ | Web Speech API (`en-IN`/`hi-IN`), read-aloud answers; shown only where the browser supports it (Chrome, Edge, Safari) |
 
@@ -195,6 +202,8 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Redis outage (chaos test):** with real Redis stopped mid-match, the first version kept both instances up but one fan per instance missed a ball published during the resubscribe, and the follower lagged ~7 s. Added a seq gap fill from Postgres in the hub and 1 s polling while degraded: re-run gave 0 gaps, 0 duplicates.
   - **Migration race:** booting two instances at once crashed one (`duplicate key … pg_type_typname_nsp_index`, concurrent `CREATE TABLE`). Migrations now run in one transaction under a Postgres advisory lock, with a test that runs three at once.
   - **Replay direction:** the simulator doesn't record where a shot went, and a random direction would contradict commentary like "through the covers". Directions are now read from the commentary when it names a position and derived from `seq` otherwise, so they're stable on every machine. A unit test caught a 359.6° angle rounding to 360°.
+  - **Real match data:** replaying a real match through the pipeline exposed things the fictional data hid. Fielders weren't stored, so scorecards said "caught" without the catcher (added a `fielder` column). Stumpings and caught-and-bowled were missing from the engine's wicket types. Ask treated real player names as "real-world questions" and refused them, so scope checks now ignore names in the current squads but still refuse career or other-match questions. Player stats in recorded mode cover the current replay only, because summing loops would multiply real figures. Switching a running match to the recording starts a fresh cycle, so old fictional balls never share a scorecard. The browser kept 240 balls (sized for 5-over games), so the first innings of a T20 came out short (152/7 rather than 159/8); found in a screenshot and fixed.
+  - **Photos:** only freely licensed Wikimedia Commons images, each with author and licence recorded. Fetching was paced with a generic user agent.
   - **Player summary budget:** a summary per player per ball would burn the free LLM quota. Summaries are frozen at the last finished game, globally rate-limited and verified like Ask.
   - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
 - **Where AI is used at runtime:** commentary, Ask (open questions only), innings summary phrasing, the catch-up headline and chat moderation tier 2. Each is checked by a number verifier or falls back. AI is never used in the scoreboard maths, auth, prediction scoring, or choosing highlights.

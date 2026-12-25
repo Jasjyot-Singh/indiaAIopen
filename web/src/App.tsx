@@ -176,7 +176,7 @@ export function App() {
       </main>
       <Announcer store={store} />
       <AuthDialog open={authOpen} onClose={() => setAuthOpen(false)} />
-      <PlayerSheet matchId={store.state.matchId} />
+      <PlayerSheet store={store} />
     </>
   );
 }

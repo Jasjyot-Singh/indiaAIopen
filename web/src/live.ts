@@ -25,9 +25,9 @@ export interface LiveState {
   announcement: { id: number; text: string } | null;
 }
 
-const MAX_BALLS = 240; // > one full match loop (2 x 5 overs + extras), so the scorecard is complete
+const MAX_BALLS = 640; // > one full T20 match (2 x 20 overs + extras, ~260 balls), so the scorecard is complete
 const MAX_CHAT = 120;
-const INITIAL_BACKLOG = 150;
+const INITIAL_BACKLOG = 320; // enough to rebuild the whole current T20 match on first load
 const CATCHUP_MIN_BALLS = 6;
 const SNAP_KEY = (id: string) => `kb:snap:${id}`;
 const SEEN_KEY = (id: string) => `kb:seen:${id}`;

@@ -1,12 +1,14 @@
-// Fictional squads. Using invented players means the LLM has no real-world
-// statistics to "remember", so any number it states must come from our data.
+// Squads for the demo match. The default is fictional (so tests and the original simulator never
+// depend on real people); a recorded real match swaps in its own squads via setSquads().
 export interface Team {
   name: string;
   short: string;
-  players: string[]; // batting order; the last five bowl
+  players: string[]; // batting order
+  /** Who bowls. The fictional sides use the last five of the order. */
+  bowlers?: string[];
 }
 
-export const TEAMS: [Team, Team] = [
+export const FICTIONAL_TEAMS: [Team, Team] = [
   {
     name: 'Mumbai Mavericks',
     short: 'MUM',
@@ -19,4 +21,18 @@ export const TEAMS: [Team, Team] = [
   },
 ];
 
-export const bowlersOf = (team: Team) => team.players.slice(-5);
+/** The fictional squads (kept as a named export for the simulator engine's defaults). */
+export const TEAMS = FICTIONAL_TEAMS;
+
+let current: [Team, Team] = FICTIONAL_TEAMS;
+
+/** The squads of the match being played right now. */
+export const squads = (): [Team, Team] => current;
+export const setSquads = (t: [Team, Team]) => {
+  current = t;
+};
+export const allPlayers = () => current.flatMap((t) => t.players);
+export const teamOf = (player: string) => current.find((t) => t.players.includes(player)) ?? null;
+export const otherTeamName = (team: string) => (current[0].name === team ? current[1].name : current[0].name);
+
+export const bowlersOf = (team: Team) => team.bowlers ?? team.players.slice(-5);
