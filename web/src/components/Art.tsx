@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { PHOTOS } from '../photos';
 
 /**
@@ -127,12 +128,48 @@ export function PlayerAvatar({ name, team, role, number, size = 44 }: { name: st
  * The match-centre hero: a daytime stadium with the batting side's batter mid-drive.
  * `batting` and `bowling` tint the players, so the art follows the live match.
  */
+const INTRO = {
+  src: '/video/intro.mp4',
+  poster: '/video/intro-poster.jpg',
+  credit: 'Real cricket footage (club match, Essex) · Acabashi · CC BY-SA 4.0',
+  page: 'https://commons.wikimedia.org/wiki/File:Aythorpe_Roding_CC_v_Terling_CC,_Essex,_England_Video_4_bowler_hit_for_six.webm',
+};
+const introAllowed = () =>
+  typeof window !== 'undefined' &&
+  !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
+  !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+
+/**
+ * Stadium hero. On the first open of a visit it plays a short clip of real (freely licensed)
+ * cricket footage full-height, then crossfades to the stadium photo. Match footage of India v
+ * Pakistan is copyrighted, so the clip is generic club cricket and is credited on screen.
+ */
 export function StadiumPhoto({ caption }: { caption: string }) {
   const p = PHOTOS['Melbourne Cricket Ground'];
+  const [clip, setClip] = useState(() => introAllowed() && sessionStorage.getItem('kb:intro') !== 'seen');
+  const end = () => {
+    sessionStorage.setItem('kb:intro', 'seen');
+    setClip(false);
+  };
   return (
-    <div className="hero-photo">
+    <div className={`hero-photo ${clip ? 'clip' : ''}`}>
       <img src={p.src} alt={caption} />
-      <span className="hero-credit">Photo: {p.author} · {p.license}</span>
+      {clip && (
+        <>
+          <video className="hero-video" src={INTRO.src} poster={INTRO.poster} autoPlay muted playsInline preload="auto" onEnded={end} onError={end} aria-label="Short clip of cricket action" />
+          <span className="hero-live"><i aria-hidden="true" />Match centre</span>
+          <button className="hero-skip" onClick={end}>Skip</button>
+          <a className="hero-credit clip-credit" href={INTRO.page} target="_blank" rel="noreferrer">{INTRO.credit}</a>
+        </>
+      )}
+      {!clip && (
+        <>
+          <span className="hero-credit">Photo: {p.author} · {p.license}</span>
+          {introAllowed() && <button className="hero-replay" onClick={() => setClip(true)} aria-label="Play the cricket clip again">
+            <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg> Clip
+          </button>}
+        </>
+      )}
     </div>
   );
 }

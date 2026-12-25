@@ -3,6 +3,7 @@ import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import type { Ball, InningsSummary } from '../types';
 import { ballChip, fallbackLine, overBall, short } from '../ui';
+import { computeScore, toBallLike } from '../score';
 
 const SHOWN = 60;
 const COLLAPSED = 5;
@@ -41,15 +42,15 @@ const BallRow = memo(function BallRow({ b }: { b: Ball }) {
   return (
     <li className={`ball-row kind-${c.kind}`}>
       <div className="ball-left">
-        <span className="ob">{overBall(b)}</span>
-        <span className={`chip chip-${c.kind} ${big ? 'big' : ''}`} aria-hidden="true">{c.label}</span>
+        <span className="ob">({overBall(b)})</span>
+        {(big || c.kind === 'extra') && <span className={`chip chip-${c.kind} ${big ? 'big' : ''}`} aria-hidden="true">{c.label}</span>}
       </div>
       <div className="ball-text">
-        <p className="ball-head">
+        <p className={pending ? 'pending' : ''}>
           <span className="sr-only">{c.spoken}. </span>
-          {b.bowler} to {b.batter}, <strong className={`oc oc-${c.kind}`}>{outcome(b)}</strong>
+          <strong className="ball-head">{b.bowler} to {b.batter}, <span className={`oc oc-${c.kind}`}>{outcome(b)}</span>,</strong>{' '}
+          {b.commentary ?? fallbackLine(b)}
         </p>
-        <p className={pending ? 'pending' : ''}>{b.commentary ?? fallbackLine(b)}</p>
         <span className="meta">
           {b.score.battingTeam.split(' ')[0]} {b.score.runs}/{b.score.wickets}
           {b.commentarySource === 'ai' && <span className="tag tag-ai-mini" title="AI commentary (grounded in this ball's data)">AI</span>}
@@ -58,6 +59,46 @@ const BallRow = memo(function BallRow({ b }: { b: Ball }) {
     </li>
   );
 });
+
+/** Sportzy-style mini scorecard above the commentary: the two batters and the current bowler. */
+function MiniCard({ balls }: { balls: Ball[] }) {
+  const last = balls.at(-1);
+  if (!last || last.score.inningsComplete) return null;
+  const inn = balls.filter((b) => b.cycle === last.cycle && b.innings === last.innings);
+  const card = computeScore(inn.map(toBallLike));
+  const bat = [last.batter, last.nonStriker].map((n) => card.batters.find((b) => b.name === n)).filter(Boolean) as typeof card.batters;
+  const bowl = card.bowlers.find((b) => b.name === last.bowler);
+  // Maidens: completed overs by this bowler that conceded nothing off the bat, wides or no-balls.
+  const byOver = new Map<number, { legal: number; conceded: number }>();
+  for (const b of inn.filter((x) => x.bowler === last.bowler)) {
+    const o = byOver.get(b.over) ?? { legal: 0, conceded: 0 };
+    o.legal += b.isLegal ? 1 : 0;
+    o.conceded += b.runsBat + (b.extrasType === 'wide' || b.extrasType === 'noball' ? b.extrasRuns : 0);
+    byOver.set(b.over, o);
+  }
+  const maidens = [...byOver.values()].filter((o) => o.legal === 6 && o.conceded === 0).length;
+  return (
+    <div className="mini-card">
+      <table>
+        <thead><tr><th scope="col">Batter</th><th scope="col">R</th><th scope="col">B</th><th scope="col">4s</th><th scope="col">6s</th><th scope="col">SR</th></tr></thead>
+        <tbody>
+          {bat.map((b) => (
+            <tr key={b.name}>
+              <th scope="row">{b.name}{b.name === last.batter ? '*' : ''}</th>
+              <td className="strong">{b.runs}</td><td>{b.balls}</td><td>{b.fours}</td><td>{b.sixes}</td><td>{b.strikeRate.toFixed(0)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {bowl && (
+        <table>
+          <thead><tr><th scope="col">Bowler</th><th scope="col">O</th><th scope="col">M</th><th scope="col">R</th><th scope="col">W</th><th scope="col">ER</th></tr></thead>
+          <tbody><tr><th scope="row">{bowl.name}</th><td>{bowl.overs}</td><td>{maidens}</td><td>{bowl.runs}</td><td className="strong">{bowl.wickets}</td><td>{bowl.economy.toFixed(1)}</td></tr></tbody>
+        </table>
+      )}
+    </div>
+  );
+}
 
 /** End-of-over card: every ball of the over as a chip, the runs it cost and the score. */
 function OverCard({ balls, last }: { balls: Ball[]; last: Ball }) {
@@ -121,6 +162,8 @@ export function Feed({ store }: { store: LiveStore }) {
       </header>
       {open && (
         <div id="feed-body">
+          <MiniCard balls={balls} />
+          <div className="feed-cols" aria-hidden="true"><span>Overs</span><span>Commentary</span></div>
           <ol className="feed">{items}</ol>
           {balls.length > COLLAPSED && (
             <button className="panel-more" onClick={() => setAll(!all)} aria-expanded={all}>

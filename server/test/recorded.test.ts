@@ -114,3 +114,25 @@ describe('the app on the recorded match', () => {
     expect((await ask('What did Dhoni score?')).source).toBe('refusal');
   });
 });
+
+describe('India v Pakistan T20I head-to-head archive (real data)', () => {
+  let t: TestServer;
+  beforeAll(async () => { t = await startTestServer({ seed: 9 }); });
+  afterAll(async () => { await t.close(); });
+
+  it('serves all 18 meetings with results that match the record books', async () => {
+    const res = await t.http.get('/api/history/ind-pak');
+    expect(res.status).toBe(200);
+    const h = res.body;
+    expect(h.matches).toHaveLength(18);
+    const byDate = (d: string) => h.matches.find((m: any) => m.date === d);
+    expect(byDate('2007-09-24')).toMatchObject({ result: 'India won by 5 runs', winner: 'India' });
+    expect(byDate('2021-10-24')).toMatchObject({ result: 'Pakistan won by 10 wickets' });
+    expect(byDate('2022-10-23').innings.map((i: any) => `${i.runs}/${i.wickets}`)).toEqual(['159/8', '160/6']);
+    expect(byDate('2024-06-09').innings[0]).toMatchObject({ team: 'India', runs: 119, wickets: 10 });
+    const kohli = h.players.find((p: any) => p.name === 'Virat Kohli');
+    expect(kohli.bat).toMatchObject({ runs: 492, innings: 11, highest: 82 });
+    // Every innings' over-by-over runs add up to its total.
+    for (const m of h.matches) for (const i of m.innings) expect(i.overRuns.reduce((a: number, b: number) => a + b, 0)).toBe(i.runs);
+  });
+});
