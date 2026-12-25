@@ -3,7 +3,7 @@ import { api, ApiError } from '../api';
 import type { Highlight, PlayerProfile, PlayerSummary, StatsWindow } from '../types';
 import { onOpenPlayer } from '../ui';
 import { useLive, type LiveStore } from '../live';
-import { PlayerAvatar, TeamCrest, teamColor } from './Art';
+import { OfficialVideo, PlayerAvatar, TeamCrest, portraitOf, teamColor } from './Art';
 import { Replay, WagonWheel } from './Replay';
 import { PHOTOS } from '../photos';
 import { usePanel } from './Feed';
@@ -62,22 +62,73 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
   const bw = p?.bowling;
   const photo = name ? PHOTOS[name] : undefined;
   const [hlOpen, setHlOpen] = usePanel('kb:panel:ps-highlights', true);
+  const portrait = name ? portraitOf(name) : undefined;
+  // The headline number, like a points total: runs for batters, wickets when the bowling was the bigger story.
+  const headline = !b || !bw ? null
+    : b.innings && (b.runs >= bw.wickets * 20 || !bw.innings) ? { value: b.runs, unit: b.runs === 1 ? 'RUN' : 'RUNS', chip: b.balls ? `SR ${b.strikeRate}` : undefined }
+    : bw.innings ? { value: bw.wickets, unit: bw.wickets === 1 ? 'WKT' : 'WKTS', chip: `${bw.overs} ov · ${bw.runs} runs` }
+    : null;
 
   return (
     <dialog ref={ref} className="dialog sheet" aria-labelledby="ps-name" onClose={() => setName(null)}>
-      <div className="ps-hero" style={{ background: `linear-gradient(135deg, ${c.main}, ${c.dark})` }}>
-        <button className="btn icon ghost ps-close" onClick={() => setName(null)} aria-label="Close player profile">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+      <div className="ph-stage" style={{ '--team': c.main, '--team-dark': c.dark } as React.CSSProperties}>
+        <button className="ph-back" onClick={() => setName(null)} aria-label="Close player profile">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          Back
         </button>
-        {name && <PlayerAvatar name={name} team={p?.team ?? ''} role={p?.role} number={p?.battingPosition} size={84} />}
-        <div>
-          <h2 id="ps-name">{name}</h2>
-          {p && (
-            <p className="ps-meta">
-              <TeamCrest team={p.team} code={p.short} size={18} /> {p.team} · {p.role} · #{p.battingPosition}
-            </p>
-          )}
+        {p && <span className="ph-code" aria-hidden="true">{p.short}</span>}
+        {name && portrait
+          ? <img className="ph-portrait" src={portrait} alt={`${name}`} />
+          : name && <div className="ph-avatar"><PlayerAvatar name={name} team={p?.team ?? ''} role={p?.role} number={p?.battingPosition} size={168} /></div>}
+      </div>
+
+      <div className="ph-card">
+        <div className="ph-id">
+          {p && <TeamCrest team={p.team} code={p.short} size={26} />}
+          <div>
+            <h2 id="ps-name">{name}</h2>
+            {p && <p className="ph-meta">{p.role} · {p.team} · #{p.battingPosition}</p>}
+          </div>
         </div>
+        {p && b && bw && (
+          <>
+            <span className="ph-eyebrow">{real ? 'This match' : `Last ${data!.window.games} games`}</span>
+            <div className="ph-big">
+              {headline ? (
+                <>
+                  <strong>{headline.value}</strong>
+                  <span className="ph-unit">{headline.unit}</span>
+                  {headline.chip && <span className="ph-chip">{headline.chip}</span>}
+                </>
+              ) : (
+                <span className="ph-unit">Yet to bat or bowl</span>
+              )}
+            </div>
+            <dl className="ph-rows">
+              <div>
+                <dt>Batting</dt>
+                <dd>{b.innings ? (real && b.form[0] ? `${b.form[0].runs}${b.form[0].out ? '' : '*'} (${b.form[0].balls}) · ${b.fours}×4 ${b.sixes}×6` : `${b.runs} runs · avg ${dash(b.average)} · SR ${b.strikeRate}`) : 'Yet to bat'}</dd>
+              </div>
+              {(bw.innings > 0 || p.role === 'Bowler') && (
+                <div>
+                  <dt>Bowling</dt>
+                  <dd>{bw.innings ? `${bw.wickets}/${bw.runs} (${bw.overs} ov) · econ ${dash(bw.economy)}` : 'Yet to bowl'}</dd>
+                </div>
+              )}
+              {real && b.form[0]?.dismissal && (
+                <div>
+                  <dt>Out</dt>
+                  <dd>{b.form[0].dismissal}</dd>
+                </div>
+              )}
+            </dl>
+            {data!.highlights.length > 0 && (
+              <button className="ph-cta" onClick={() => { setHlOpen(true); requestAnimationFrame(() => document.getElementById('ps-hl-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}>
+                Watch {data!.highlights.length} highlight{data!.highlights.length > 1 ? 's' : ''}
+              </button>
+            )}
+          </>
+        )}
       </div>
 
       <div className="ps-body">
@@ -185,6 +236,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                   </button>
                 </div>
                 {hlOpen && <div id="ps-hl">
+                {real && <OfficialVideo />}
                 {replay && <Replay key={replay.id} h={replay} className="ps-replay" bowlerTeam={match ? (replay.battingTeam === match.teamA ? match.teamB : match.teamA) : ''} />}
                 <ul className="mini-hl">
                   {data.highlights.map((h) => (

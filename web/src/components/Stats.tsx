@@ -4,7 +4,7 @@ import { useLive, type LiveStore } from '../live';
 import type { Highlight, HighlightType, PlayerRow, StatsWindow } from '../types';
 import { openPlayer } from '../ui';
 import { usePanel } from './Feed';
-import { PlayerAvatar, TeamCrest, teamColor } from './Art';
+import { OfficialVideo, PlayerAvatar, TeamCrest, teamColor } from './Art';
 import { Replay } from './Replay';
 
 const FILTERS: Array<{ id: HighlightType | 'all'; label: string }> = [
@@ -75,6 +75,7 @@ function Highlights({ matchId, other, recorded }: { matchId: string; other: (tea
       </header>
       {open && (
       <div id="hl-body" className="panel-body">
+      {recorded && <OfficialVideo />}
       <div className="filter-chips" role="group" aria-label="Filter highlights">
         {FILTERS.map((f) => (
           <button key={f.id} className={`fchip ${type === f.id ? 'on' : ''}`} aria-pressed={type === f.id} onClick={() => setType(f.id)}>
