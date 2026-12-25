@@ -268,5 +268,7 @@ describe('Web client served from the same origin', () => {
     const csp = (await t.http.get('/')).headers['content-security-policy'];
     expect(csp).toContain("connect-src 'self' ws: wss:");
     expect(csp).toContain("script-src 'self'");
+    // the only frame allowed is the official match clip, from YouTube's no-cookie player
+    expect(csp).toContain('frame-src https://www.youtube-nocookie.com');
   });
 });
