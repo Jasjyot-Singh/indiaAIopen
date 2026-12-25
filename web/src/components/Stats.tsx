@@ -6,6 +6,7 @@ import { openPlayer } from '../ui';
 import { usePanel } from './Feed';
 import { OfficialVideo, PlayerAvatar, TeamCrest, teamColor } from './Art';
 import { Replay } from './Replay';
+import { HeadToHead, MatchStats, Timeline } from './StatsViews';
 
 const FILTERS: Array<{ id: HighlightType | 'all'; label: string }> = [
   { id: 'all', label: 'All' },
@@ -209,18 +210,24 @@ function Players({ matchId }: { matchId: string }) {
 }
 
 export function Stats({ store }: { store: LiveStore }) {
-  const [view, setView] = useState<'highlights' | 'players'>('highlights');
+  type View = 'match' | 'h2h' | 'timeline' | 'highlights' | 'players';
+  const [view, setView] = useState<View>('match');
   const matchId = store.state.matchId;
   const match = useLive(store, (s) => s.match);
   const other = (team: string) => (match ? (team === match.teamA ? match.teamB : match.teamA) : '');
   const recorded = match?.source?.kind === 'recorded';
   return (
     <div className="stats">
-      <div className="seg wide" role="group" aria-label="Stats view">
-        <button aria-pressed={view === 'highlights'} onClick={() => setView('highlights')}>Highlights</button>
-        <button aria-pressed={view === 'players'} onClick={() => setView('players')}>Players</button>
+      <div className="seg wide st-tabs" role="group" aria-label="Stats view">
+        {([['match', 'Match'], ...(recorded ? [['h2h', 'Head-to-head'], ['timeline', 'Timeline']] : []), ['highlights', 'Highlights'], ['players', 'Players']] as Array<[View, string]>).map(([id, label]) => (
+          <button key={id} aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>
+        ))}
       </div>
-      {view === 'highlights' ? <Highlights matchId={matchId} other={other} recorded={recorded} /> : <Players matchId={matchId} />}
+      {view === 'match' && <MatchStats store={store} />}
+      {view === 'h2h' && <HeadToHead />}
+      {view === 'timeline' && <Timeline store={store} />}
+      {view === 'highlights' && <Highlights matchId={matchId} other={other} recorded={recorded} />}
+      {view === 'players' && <Players matchId={matchId} />}
     </div>
   );
 }

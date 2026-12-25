@@ -7,6 +7,7 @@ import { OfficialVideo, PlayerAvatar, TeamCrest, portraitOf, teamColor } from '.
 import { Replay, WagonWheel } from './Replay';
 import { PHOTOS } from '../photos';
 import { usePanel } from './Feed';
+import { PlayerVs } from './StatsViews';
 
 interface Data {
   window: StatsWindow;
@@ -152,6 +153,8 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                 </>
               )}
             </p>
+
+            {real && name && <PlayerVs name={name} />}
 
             <section className="ps-summary" aria-label="AI summary">
               <header>

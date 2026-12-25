@@ -52,7 +52,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (219 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (220 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -107,6 +107,7 @@ Admins get an **Admin** tab: pause (auto-resumes after 60 s), resume, bowl one b
 | GET | `/api/matches/:id/players` | all 22 players with headline stats over the retained games |
 | GET | `/api/matches/:id/players/:name` | full profile, verified AI summary with receipts, the player's highlights |
 | GET | `/api/matches/:id/highlights?type=&player=&cycle=&before=&limit=` | sixes, fours, wickets, milestones and winning hits, newest first, each with replay data |
+| GET | `/api/history/ind-pak` | all 18 India v Pakistan T20Is (2007–2026): results, innings, over-by-over runs, fall of wickets, partnerships, top performers and per-player head-to-head totals (Cricsheet) |
 
 WebSocket message types:
 - `ball` (with an increasing integer `seq`)
@@ -139,6 +140,9 @@ WebSocket message types:
 | Extra | **Player profiles** | ✅ | `players.test.ts`: every total reconciles with the raw balls (runs, wickets, bowler runs, balls faced); unknown players 404; AI summary kept only when its numbers are in its receipts |
 | Extra | **Highlights reel with animated replays** | ✅ | `players.test.ts`: one highlight per six/four/wicket, newest first, paging, sixes land over the rope; replay direction follows the commentary when it names a fielding position |
 | Extra | **Real recorded match** (IND v PAK, T20 WC 2022) | ✅ | `recorded.test.ts`: replays all 251 deliveries and reproduces the real scorecard (PAK 159/8, IND 160/6, Kohli 82* off 53, Arshdeep 3/32, real dismissals like "st Mohammad Rizwan b Mohammad Nawaz"), loops, takes over a running match as a new cycle; Ask answers about real players and refuses career questions |
+| Extra | **Head-to-head and match analytics** (see [STATS.md](STATS.md)) | ✅ | Stats tab: *Match* (worm, Manhattan, phases, scoring mix, partnerships, top performers, all animated with tooltips), *Head-to-head* (18 real meetings: win record, form guide, records, most runs/wickets/sixes, by competition, every match with its own charts), *Timeline* (LinkedIn-style feed of live moments and every past meeting); profiles add the player's record against the opponent. `recorded.test.ts` checks the archive against the record books and that every innings' over-by-over runs add up to its total |
+| Extra | Commentary like a broadcast centre | ✅ | mini scorecard (batters R B 4s 6s SR, bowler O M R W ER), "Overs \| Commentary" rows with `(19.4)` and a 4/6/W badge, end-of-over cards listing every ball |
+| Extra | Opening clip | ✅ | on the first open of a visit the hero plays 10 s of real, freely licensed cricket footage (club match, CC BY-SA 4.0, credited on screen), then settles on the stadium photo; skippable, replayable, off under reduced motion or data saver |
 | Extra | Player profile header | ✅ | large real portrait on a sky/team-colour stage, flag, name, the headline number for this match (runs, or wickets for bowlers), batting / bowling / dismissal rows and a "Watch highlights" button; drawn avatar when no free photo exists. Official ICC video highlights are linked (not copied) from the highlights sections |
 | Extra | Cleaner mobile layout | ✅ | commentary and highlights are titled, collapsible panels (state remembered); scorecard has an innings switch, compact tables, and folding fall-of-wickets and runs-per-over sections; browser E2E |
 | Bonus | Offline PWA scorecard | ✅ | service worker + saved snapshot; browser E2E reloads offline and shows the last scorecard |
@@ -204,6 +208,8 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Migration race:** booting two instances at once crashed one (`duplicate key … pg_type_typname_nsp_index`, concurrent `CREATE TABLE`). Migrations now run in one transaction under a Postgres advisory lock, with a test that runs three at once.
   - **Replay direction:** the simulator doesn't record where a shot went, and a random direction would contradict commentary like "through the covers". Directions are now read from the commentary when it names a position and derived from `seq` otherwise, so they're stable on every machine. A unit test caught a 359.6° angle rounding to 360°.
   - **Real match data:** replaying a real match through the pipeline exposed things the fictional data hid. Fielders weren't stored, so scorecards said "caught" without the catcher (added a `fielder` column). Stumpings and caught-and-bowled were missing from the engine's wicket types. Ask treated real player names as "real-world questions" and refused them, so scope checks now ignore names in the current squads but still refuse career or other-match questions. Player stats in recorded mode cover the current replay only, because summing loops would multiply real figures. Switching a running match to the recording starts a fresh cycle, so old fictional balls never share a scorecard. The browser kept 240 balls (sized for 5-over games), so the first innings of a T20 came out short (152/7 rather than 159/8); found in a screenshot and fixed.
+  - **Head-to-head archive:** the 18 India v Pakistan T20Is were analysed with `tools/build_history.py` from Cricsheet's ball-by-ball files rather than typed in, and a test checks known results (2007 final by 5 runs, 2021 by 10 wickets, 2024's 119 defended) plus that every innings' over-by-over runs sum to its total. Cricsheet abbreviates Indian names ("RG Sharma"), so a name map keeps them consistent with the live match. The first timeline put Pakistan as the author of an Indian bowler's three-wicket milestone and listed live moments oldest first; both were caught in screenshots and fixed.
+  - **Video:** no broadcast footage of India v Pakistan is freely licensed, so the opening clip is real club-cricket footage from Wikimedia Commons (CC BY-SA 4.0), credited on screen, and the app links to the ICC's official highlights instead of copying them.
   - **Photos:** only freely licensed Wikimedia Commons images, each with author and licence recorded. Fetching was paced with a generic user agent.
   - **Player summary budget:** a summary per player per ball would burn the free LLM quota. Summaries are frozen at the last finished game, globally rate-limited and verified like Ask.
   - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
