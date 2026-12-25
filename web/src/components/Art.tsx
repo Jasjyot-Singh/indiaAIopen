@@ -1,3 +1,5 @@
+import { PHOTOS } from '../photos';
+
 /**
  * Original illustrations (no stock photos): the players are fictional, and real match photos are
  * copyrighted. Everything here is inline SVG, so it is crisp at any size and costs no requests.
@@ -6,14 +8,49 @@
 export const TEAM_COLORS: Record<string, { main: string; dark: string; light: string; ink: string }> = {
   'Mumbai Mavericks': { main: '#2563eb', dark: '#1e3a8a', light: '#dbeafe', ink: '#fff' },
   'Chennai Chargers': { main: '#f5b301', dark: '#a16207', light: '#fef3c7', ink: '#3b2a00' },
+  India: { main: '#1d4ed8', dark: '#172554', light: '#dbeafe', ink: '#fff' },
+  Pakistan: { main: '#15803d', dark: '#14532d', light: '#dcfce7', ink: '#fff' },
 };
 export const teamColor = (team: string) => TEAM_COLORS[team] ?? { main: '#0891b2', dark: '#155e75', light: '#cffafe', ink: '#fff' };
 
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 const SKIN = ['#8d5524', '#a8693c', '#c68642', '#b5774b', '#7a4a26', '#d29a6a'];
 
-/** A shield crest with the team's short code. */
+/** National flags for the recorded real match (drawn, simplified). */
+function Flag({ team, size }: { team: string; size: number }) {
+  if (team === 'India')
+    return (
+      <svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true" className="crest flag">
+        <clipPath id="fl-in"><circle cx="20" cy="20" r="19" /></clipPath>
+        <g clipPath="url(#fl-in)">
+          <rect width="40" height="13.4" fill="#ff9933" />
+          <rect y="13.3" width="40" height="13.4" fill="#fff" />
+          <rect y="26.6" width="40" height="13.4" fill="#138808" />
+          <circle cx="20" cy="20" r="5" fill="none" stroke="#000080" strokeWidth="1.2" />
+          <circle cx="20" cy="20" r="1" fill="#000080" />
+          {Array.from({ length: 12 }, (_, i) => <path key={i} d="M20 20v-5" stroke="#000080" strokeWidth=".5" transform={`rotate(${i * 30} 20 20)`} />)}
+        </g>
+        <circle cx="20" cy="20" r="19" fill="none" stroke="#fff" strokeWidth="2" />
+      </svg>
+    );
+  return (
+    <svg viewBox="0 0 40 40" width={size} height={size} aria-hidden="true" className="crest flag">
+      <clipPath id="fl-pk"><circle cx="20" cy="20" r="19" /></clipPath>
+      <g clipPath="url(#fl-pk)">
+        <rect width="40" height="40" fill="#01411c" />
+        <rect width="10" height="40" fill="#fff" />
+        <circle cx="25" cy="20" r="8" fill="#fff" />
+        <circle cx="27.5" cy="18.2" r="7" fill="#01411c" />
+        <path d="M29.5 14.5l.9 2.6 2.7.1-2.2 1.6.8 2.6-2.2-1.6-2.2 1.6.8-2.6-2.2-1.6 2.7-.1Z" fill="#fff" />
+      </g>
+      <circle cx="20" cy="20" r="19" fill="none" stroke="#fff" strokeWidth="2" />
+    </svg>
+  );
+}
+
+/** A shield crest with the team's short code (a flag for national sides). */
 export function TeamCrest({ team, code, size = 40 }: { team: string; code: string; size?: number }) {
+  if (team === 'India' || team === 'Pakistan') return <Flag team={team} size={size} />;
   const c = teamColor(team);
   const id = `crest-${code}`;
   return (
@@ -33,6 +70,8 @@ export function TeamCrest({ team, code, size = 40 }: { team: string; code: strin
 
 /** An illustrated cricketer bust in team colours: helmet for batters, cap for bowlers, with a shirt number. */
 export function PlayerAvatar({ name, team, role, number, size = 44 }: { name: string; team: string; role?: 'Batter' | 'Bowler'; number?: number; size?: number }) {
+  const photo = PHOTOS[name];
+  if (photo) return <img src={photo.src} alt="" width={size} height={size} className="pavatar photo" loading="lazy" style={{ borderColor: teamColor(team).main }} />;
   const c = teamColor(team);
   const h = hash(name);
   const skin = SKIN[h % SKIN.length];
@@ -75,6 +114,16 @@ export function PlayerAvatar({ name, team, role, number, size = 44 }: { name: st
  * The match-centre hero: a daytime stadium with the batting side's batter mid-drive.
  * `batting` and `bowling` tint the players, so the art follows the live match.
  */
+export function StadiumPhoto({ caption }: { caption: string }) {
+  const p = PHOTOS['Melbourne Cricket Ground'];
+  return (
+    <div className="hero-photo">
+      <img src={p.src} alt={caption} />
+      <span className="hero-credit">Photo: {p.author} · {p.license}</span>
+    </div>
+  );
+}
+
 export function StadiumHero({ batting, bowling }: { batting: string; bowling: string }) {
   const bat = teamColor(batting);
   const bowl = teamColor(bowling);

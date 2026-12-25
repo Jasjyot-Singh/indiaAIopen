@@ -1,6 +1,6 @@
 import type { Db } from './pool.js';
 import { hashPassword } from '../auth/auth.js';
-import { TEAMS } from '../sim/teams.js';
+import { squads } from '../sim/teams.js';
 
 export const DEMO_MATCH_ID = 'demo';
 
@@ -9,8 +9,8 @@ export async function seed(db: Db, opts: { oversPerInnings: number; adminEmail?:
   await db.query(
     `INSERT INTO matches (id, title, team_a, team_b, overs_per_innings)
      VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (id) DO UPDATE SET overs_per_innings = EXCLUDED.overs_per_innings`,
-    [DEMO_MATCH_ID, `${TEAMS[0].name} vs ${TEAMS[1].name}`, TEAMS[0].name, TEAMS[1].name, opts.oversPerInnings],
+     ON CONFLICT (id) DO UPDATE SET overs_per_innings = EXCLUDED.overs_per_innings, title = EXCLUDED.title, team_a = EXCLUDED.team_a, team_b = EXCLUDED.team_b`,
+    [DEMO_MATCH_ID, `${squads()[0].name} vs ${squads()[1].name}`, squads()[0].name, squads()[1].name, opts.oversPerInnings],
   );
 
   if (opts.adminEmail && opts.adminPassword) {

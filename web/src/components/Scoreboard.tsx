@@ -3,7 +3,7 @@ import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import { computeScore, toBallLike } from '../score';
 import { ballChip, openPlayer, short } from '../ui';
-import { StadiumHero, TeamCrest } from './Art';
+import { StadiumHero, StadiumPhoto, TeamCrest } from './Art';
 
 export function Scoreboard({ store }: { store: LiveStore }) {
   const score = useLive(store, (s) => s.score);
@@ -37,9 +37,10 @@ export function Scoreboard({ store }: { store: LiveStore }) {
   if (score.result) status = score.result;
   else if (score.inningsComplete && score.innings === 1) status = `Innings break: ${short(score.bowlingTeam)} need ${score.runs + 1} to win`;
   else if (score.innings === 2 && score.runsNeeded !== null) status = `Need ${score.runsNeeded} from ${score.ballsRemaining} ball${score.ballsRemaining === 1 ? '' : 's'}`;
-  else status = `${match?.oversPerInnings ?? 5}-over innings, ${score.innings === 1 ? 'first innings' : 'chase'}`;
+  else status = score.innings === 1 ? `${match?.oversPerInnings ?? 5}-over innings, setting a target` : 'Chase';
 
   const other = score.bowlingTeam;
+  const recorded = match?.source?.kind === 'recorded';
   const otherLine = score.innings === 2 && score.firstInnings ? `${score.firstInnings.runs}/${score.firstInnings.wickets}` : score.innings === 1 ? 'Yet to bat' : '';
   const phase = score.result ? 'Result' : score.inningsComplete && score.innings === 1 ? 'Innings break' : score.innings === 1 ? '1st innings' : '2nd innings';
   const PlayerName = ({ name, strike }: { name: string; strike?: boolean }) => (
@@ -51,8 +52,11 @@ export function Scoreboard({ store }: { store: LiveStore }) {
   return (
     <section className="scoreboard" aria-label="Scoreboard">
       <div className="sb-hero">
-        <StadiumHero batting={score.battingTeam} bowling={other} />
-        <span className="sb-game">Game {score.cycle} · {match?.oversPerInnings ?? 5}-over demo</span>
+        {recorded ? <StadiumPhoto caption={match?.source?.venue ?? 'Stadium'} /> : <StadiumHero batting={score.battingTeam} bowling={other} />}
+        <span className="sb-game">
+          {recorded ? `${match?.source?.event?.replace(/^ICC Men's /, '').replace(/,.*$/, '') ?? 'Recorded match'} · ${match?.source?.venue?.split(',')[0] ?? ''} · Replay ${score.cycle}` : `Game ${score.cycle} · ${match?.oversPerInnings ?? 5}-over demo`}
+        </span>
+        {recorded && <span className="sb-replay-tag">Recorded match replayed ball by ball</span>}
       </div>
       <div className="sb-card card">
         <span className={`sb-phase ${score.result ? 'done' : ''}`}>{!score.result && <i aria-hidden="true" />}{phase}</span>

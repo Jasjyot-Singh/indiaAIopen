@@ -438,3 +438,69 @@ tbody th .link-btn { color: var(--primary-2); font-weight: 700; }
   .player.bowler { align-self: start; padding-left: 1rem; border-left: 1px dashed var(--border); }
   .chat-list { height: 420px; }
 }
+
+/* ---------- collapsible titled panels (commentary, highlights) */
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: .35rem .85rem .6rem; }
+.panel-head { display: flex; align-items: center; gap: .5rem; min-height: var(--tap); }
+.panel-head h2, .panel-head h3 { font-size: 1rem; margin: 0; display: flex; align-items: center; gap: .45rem; }
+.panel-head.flat { padding: 0; }
+.panel-count { font-size: .72rem; font-weight: 700; color: var(--primary-2); background: var(--soft); border-radius: 999px; padding: .12rem .5rem; white-space: nowrap; }
+.panel-toggle { margin-left: auto; display: inline-flex; align-items: center; gap: .2rem; border: 0; background: transparent; color: var(--primary-2); font-weight: 700; font-size: .8rem; cursor: pointer; min-height: var(--tap); padding: 0 .3rem; border-radius: 10px; }
+.panel-toggle:hover { background: var(--surface-2); }
+.panel-toggle svg, .sc-fold svg { transition: transform .2s; }
+.panel-toggle svg.up, .sc-fold svg.up { transform: rotate(180deg); }
+.panel-body { margin-top: .2rem; }
+.panel .feed { margin-top: .2rem; }
+.panel-more { display: block; width: 100%; margin-top: .55rem; min-height: 40px; border: 1px dashed #b6dcea; border-radius: 12px; background: var(--surface-2); color: var(--primary-2); font-weight: 700; font-size: .84rem; cursor: pointer; }
+.panel-more:disabled { opacity: .6; cursor: progress; }
+
+/* ---------- real photos */
+.hero-photo { position: relative; width: 100%; height: 100%; }
+.hero-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hero-photo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 47, 73, .05) 40%, rgba(8, 47, 73, .55)); pointer-events: none; }
+.hero-credit { position: absolute; right: .55rem; bottom: 46px; z-index: 1; font-size: .6rem; color: rgba(255, 255, 255, .85); text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.sb-replay-tag { position: absolute; left: .7rem; top: 2.4rem; z-index: 1; font-size: .68rem; font-weight: 700; color: #fff; background: rgba(3, 105, 161, .78); padding: .2rem .55rem; border-radius: 999px; backdrop-filter: blur(4px); }
+.sb-game { z-index: 1; }
+.pavatar.photo { object-fit: cover; border: 2px solid var(--primary); background: var(--soft); }
+.flag { border-radius: 6px; overflow: hidden; }
+
+/* ---------- replay: batter vs bowler strip */
+.matchup { display: flex; align-items: center; gap: .3rem; margin-bottom: .3rem; font-size: .72rem; font-weight: 700; color: var(--text); }
+.mu-side { flex: 1; display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.mu-side.right { justify-content: flex-end; text-align: right; }
+.mu-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mu-vs { font-size: .62rem; color: var(--muted); text-transform: uppercase; }
+.mu-photo { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; border: 2px solid var(--primary); flex-shrink: 0; }
+.mu-initials { display: inline-grid; place-items: center; color: #fff; font-size: .6rem; border: 2px solid #fff; }
+.hl-replay .mu-name { display: none; }
+.hl-replay .matchup { justify-content: center; }
+.hl-card { grid-template-columns: minmax(0, 44%) 1fr; }
+
+/* ---------- scorecard: innings switch, compact tables, folds */
+.sc-context { margin: 0; font-size: .8rem; color: var(--muted); font-weight: 600; }
+.inn-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: .45rem; }
+.seg-btn { position: relative; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: .5rem; align-items: center; text-align: left; padding: .55rem .7rem; border-radius: 16px; border: 2px solid var(--border); background: var(--surface); cursor: pointer; min-height: 56px; color: var(--text); }
+.seg-btn .crest, .seg-btn .flag { grid-row: span 2; }
+.seg-team { font-size: .72rem; font-weight: 800; color: var(--muted); letter-spacing: .04em; }
+.seg-score { font-size: 1.15rem; font-weight: 900; line-height: 1.1; }
+.seg-ov { position: absolute; right: .7rem; bottom: .5rem; font-size: .7rem; color: var(--muted); font-weight: 600; }
+.seg-btn.on { border-color: var(--primary); background: var(--soft); box-shadow: 0 4px 14px rgba(8, 145, 178, .18); }
+.live-dot { position: absolute; top: .55rem; right: .65rem; width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: pulse 2s infinite; }
+.sc-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.sc-head h2 { font-size: 1.05rem; margin: 0; }
+.sc-rr { margin-left: auto; font-size: .78rem; font-weight: 700; color: var(--primary-2); background: var(--soft); border-radius: 999px; padding: .15rem .55rem; }
+.sc-sub { font-size: .74rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: .9rem 0 0; }
+.sc-table th, .sc-table td { padding: .45rem .35rem; }
+.sc-table td:nth-child(n+4), .sc-table th:nth-child(n+4) { color: var(--muted); }
+.sc-table tr.at-crease th { box-shadow: inset 3px 0 0 var(--live); padding-left: .55rem; }
+.sc-totals { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .3rem .8rem; font-size: .84rem; padding: .45rem .1rem 0; }
+.sc-totals .muted { font-size: .76rem; }
+.sc-fold { margin-top: .7rem; border-top: 1px solid var(--border); }
+.sc-fold > summary { list-style: none; display: flex; align-items: center; gap: .45rem; min-height: var(--tap); cursor: pointer; }
+.sc-fold > summary::-webkit-details-marker { display: none; }
+.sc-fold-t { font-weight: 800; font-size: .92rem; }
+.sc-fold-b { padding-bottom: .3rem; }
+.fow-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.fow-chips li { display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: .3rem .55rem; font-size: .76rem; line-height: 1.25; }
+.fow-chips strong { font-size: .9rem; color: var(--wicket); }
+.sb-game { right: .7rem; max-width: max-content; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

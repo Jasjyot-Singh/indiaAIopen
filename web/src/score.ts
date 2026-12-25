@@ -13,6 +13,7 @@ export interface BallLike {
   bowler: string;
   wicketType: string | null;
   playerOut: string | null;
+  fielder?: string | null;
 }
 
 export interface BatterLine {
@@ -52,6 +53,20 @@ export interface Scorecard {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export const formatOvers = (legal: number) => `${Math.floor(legal / 6)}.${legal % 6}`;
+
+/** Scorecard wording for a dismissal, e.g. "c Rizwan b Shaheen", "st Karthik b Ashwin", "run out (Kohli)". */
+export function dismissalOf(b: Pick<BallLike, 'wicketType' | 'bowler' | 'fielder'>): string {
+  const f = b.fielder ?? null;
+  switch (b.wicketType) {
+    case 'run out': return f ? `run out (${f})` : 'run out';
+    case 'bowled': return `b ${b.bowler}`;
+    case 'lbw': return `lbw b ${b.bowler}`;
+    case 'stumped': return f ? `st ${f} b ${b.bowler}` : `st b ${b.bowler}`;
+    case 'caught and bowled': return `c & b ${b.bowler}`;
+    case 'hit wicket': return `hit wicket b ${b.bowler}`;
+    default: return f ? `c ${f} b ${b.bowler}` : `caught b ${b.bowler}`;
+  }
+}
 
 export function computeScore(balls: readonly BallLike[]): Scorecard {
   let runs = 0;
@@ -120,7 +135,7 @@ export function computeScore(balls: readonly BallLike[]): Scorecard {
       o.wickets += 1;
       const out = bat(ball.playerOut);
       out.out = true;
-      out.dismissal = ball.wicketType === 'run out' ? 'run out' : ball.wicketType === 'bowled' ? `b ${ball.bowler}` : ball.wicketType === 'lbw' ? `lbw b ${ball.bowler}` : `caught b ${ball.bowler}`;
+      out.dismissal = dismissalOf(ball);
       if (ball.wicketType !== 'run out') bowler.wickets += 1;
       fow.push({ wicket: wickets, runs, player: ball.playerOut, overs: formatOvers(legal) });
     }
@@ -158,4 +173,5 @@ export const toBallLike = (b: Ball): BallLike => ({
   bowler: b.bowler,
   wicketType: b.wicket?.type ?? null,
   playerOut: b.wicket?.playerOut ?? null,
+  fielder: b.wicket?.fielder ?? null,
 });

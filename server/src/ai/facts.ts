@@ -1,7 +1,8 @@
 import type { Db } from '../db/pool.js';
 import { getInningsBalls, getLatestBall, getMatch, toBallLike, type BallMessage, type MatchRow } from '../matches/repo.js';
 import { computeScore, formatOvers, type Scorecard } from '../score/compute.js';
-import { TEAMS } from '../sim/teams.js';
+import { otherTeamName } from '../sim/teams.js';
+import { matchSource } from '../sim/source.js';
 
 /**
  * The "receipts" layer shared by Ask the match, innings summaries and the catch-up recap.
@@ -32,7 +33,7 @@ export interface MatchContext {
   innings: InningsContext[];
 }
 
-const otherTeam = (team: string) => (TEAMS[0].name === team ? TEAMS[1].name : TEAMS[0].name);
+const otherTeam = otherTeamName;
 
 export function buildInnings(innings: number, balls: BallMessage[]): InningsContext | null {
   if (!balls.length) return null;
@@ -117,7 +118,13 @@ export function buildFacts(ctx: MatchContext): Fact[] {
   const { match, latest } = ctx;
   const s = latest?.score;
 
-  add('Match', `${match.team_a} vs ${match.team_b}, ${match.overs_per_innings} overs per innings (simulated demo match, game ${ctx.cycle} of a continuous loop)`);
+  const src = matchSource();
+  if (src.kind === 'recorded') {
+    add('Match', `${match.team_a} vs ${match.team_b}, ${match.overs_per_innings} overs per innings: a replay of the real ${src.info.event} at ${src.info.venue} on ${src.info.date}, ball by ball (replay ${ctx.cycle} of a continuous loop)`);
+    if (src.info.toss) add('Toss', src.info.toss);
+  } else {
+    add('Match', `${match.team_a} vs ${match.team_b}, ${match.overs_per_innings} overs per innings (simulated demo match, game ${ctx.cycle} of a continuous loop)`);
+  }
   if (!s) {
     add('Status', 'No deliveries bowled yet');
     return facts;

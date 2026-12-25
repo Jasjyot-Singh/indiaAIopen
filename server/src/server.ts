@@ -16,6 +16,7 @@ import type { Rng } from './sim/engine.js';
 import { PushService, type PushSender } from './push/service.js';
 import { AskCache } from './ai/ask.js';
 import { PlayerService } from './players/service.js';
+import { useSource } from './sim/source.js';
 import { resolve } from 'node:path';
 import { ResilientStore, pgLease } from './infra/resilient.js';
 
@@ -48,7 +49,9 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   const log = (m: string) => (opts.quiet ? undefined : console.log(m));
   const db = opts.db ?? createPool(config.DATABASE_URL);
   await migrate(db);
-  await seed(db, { oversPerInnings: config.SIM_OVERS, adminEmail: config.ADMIN_EMAIL, adminPassword: config.ADMIN_PASSWORD, log: (m) => log(`[seed] ${m}`) });
+  const source = useSource(config.SIM_SOURCE);
+  const overs = source.oversPerInnings ?? config.SIM_OVERS;
+  await seed(db, { oversPerInnings: overs, adminEmail: config.ADMIN_EMAIL, adminPassword: config.ADMIN_PASSWORD, log: (m) => log(`[seed] ${m}`) });
 
   // Redis, wrapped so an outage or exhausted quota degrades to Postgres/memory instead of taking the app down.
   const lease = pgLease(db);
@@ -57,7 +60,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   const predictions = new PredictionService(db);
   const chat = new ChatService(db, store, llm);
   const push = new PushService(db, config.VAPID_PUBLIC_KEY ?? null, config.VAPID_PRIVATE_KEY ?? null, config.VAPID_SUBJECT, opts.pushSender);
-  const orchestrator = new LiveOrchestrator(db, store, llm, predictions, config.SIM_OVERS, (m) => log(`[live] ${m}`), push);
+  const orchestrator = new LiveOrchestrator(db, store, llm, predictions, overs, (m) => log(`[live] ${m}`), push);
 
   const simulator = new Simulator({
     db,

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
-import type { LiveStore } from '../live';
+import { useLive, type LiveStore } from '../live';
 import type { Highlight, HighlightType, PlayerRow, StatsWindow } from '../types';
-import { SQUADS, openPlayer, playerMeta } from '../ui';
+import { openPlayer } from '../ui';
+import { usePanel } from './Feed';
 import { PlayerAvatar, TeamCrest, teamColor } from './Art';
 import { Replay } from './Replay';
 
@@ -14,14 +15,14 @@ const FILTERS: Array<{ id: HighlightType | 'all'; label: string }> = [
   { id: 'milestone', label: 'Milestones' },
 ];
 
-function HighlightCard({ h }: { h: Highlight }) {
+function HighlightCard({ h, other, recorded }: { h: Highlight; other: (team: string) => string; recorded: boolean }) {
   return (
     <li className={`hl-card hl-${h.type}`}>
-      <Replay h={h} className="hl-replay" />
+      <Replay h={h} className="hl-replay" bowlerTeam={other(h.battingTeam)} />
       <div className="hl-body">
         <span className={`hl-badge hl-${h.type}`}>{h.type === 'winning' ? 'Winner' : h.type}</span>
         <h3>{h.title}</h3>
-        <p className="hl-meta">Game {h.cycle} · Inn {h.innings} · {h.overBall} ov · <strong>{h.scoreAfter}</strong></p>
+        <p className="hl-meta">{recorded ? '' : `Game ${h.cycle} · `}Inn {h.innings} · {h.overBall} ov · <strong>{h.scoreAfter}</strong></p>
         {h.commentary && <p className="hl-text">{h.commentary}</p>}
         <button className="link-btn" onClick={() => openPlayer(h.player)}>View {h.player}'s profile</button>
       </div>
@@ -29,7 +30,7 @@ function HighlightCard({ h }: { h: Highlight }) {
   );
 }
 
-function Highlights({ matchId }: { matchId: string }) {
+function Highlights({ matchId, other, recorded }: { matchId: string; other: (team: string) => string; recorded: boolean }) {
   const [type, setType] = useState<HighlightType | 'all'>('all');
   const [items, setItems] = useState<Highlight[] | null>(null);
   const [more, setMore] = useState(false);
@@ -55,11 +56,25 @@ function Highlights({ matchId }: { matchId: string }) {
 
   useEffect(() => {
     setItems(null);
+    setShowAll(false);
     void load();
   }, [load]);
 
+  const [open, setOpen] = usePanel('kb:panel:highlights', true);
+  const [showAll, setShowAll] = useState(false);
+  const shown = items ? (showAll ? items : items.slice(0, 3)) : null;
   return (
-    <section aria-label="Highlights">
+    <section className="panel" aria-labelledby="hl-h">
+      <header className="panel-head">
+        <h2 id="hl-h">Highlights reel</h2>
+        {items && <span className="panel-count">{items.length}{more ? '+' : ''} moments</span>}
+        <button className="panel-toggle" aria-expanded={open} aria-controls="hl-body" onClick={() => setOpen(!open)}>
+          {open ? 'Hide' : 'Show'}
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className={open ? 'up' : ''}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </header>
+      {open && (
+      <div id="hl-body" className="panel-body">
       <div className="filter-chips" role="group" aria-label="Filter highlights">
         {FILTERS.map((f) => (
           <button key={f.id} className={`fchip ${type === f.id ? 'on' : ''}`} aria-pressed={type === f.id} onClick={() => setType(f.id)}>
@@ -70,17 +85,23 @@ function Highlights({ matchId }: { matchId: string }) {
       {error && <p className="note error" role="alert">{error} <button className="link-btn" onClick={() => void load()}>Try again</button></p>}
       {!items && !error && <div className="skeleton" style={{ height: 180 }} aria-busy="true" aria-label="Loading highlights" />}
       {items && items.length === 0 && <p className="empty">No {type === 'all' ? 'highlights' : FILTERS.find((f) => f.id === type)!.label.toLowerCase()} yet. They appear as the match goes on.</p>}
-      {items && items.length > 0 && (
+      {shown && shown.length > 0 && (
         <>
-          <ol className="hl-list">{items.map((h) => <HighlightCard key={h.id} h={h} />)}</ol>
-          {more && (
-            <button className="btn wide" disabled={busy} onClick={() => void load(items.at(-1)!.seq)}>
-              {busy ? 'Loading…' : 'Load more highlights'}
-            </button>
+          <ol className="hl-list">{shown.map((h) => <HighlightCard key={h.id} h={h} other={other} recorded={recorded} />)}</ol>
+          {!showAll && items!.length > 3 ? (
+            <button className="panel-more" onClick={() => setShowAll(true)}>Show all {items!.length}{more ? '+' : ''} highlights</button>
+          ) : (
+            more && (
+              <button className="panel-more" disabled={busy} onClick={() => void load(items!.at(-1)!.seq)}>
+                {busy ? 'Loading…' : 'Load more highlights'}
+              </button>
+            )
           )}
         </>
       )}
-      <p className="muted small center">Replays are animations drawn from each ball's data. The match is simulated, so there's no video.</p>
+      <p className="muted small center">Replays are animations drawn from each ball's data, not video.</p>
+      </div>
+      )}
     </section>
   );
 }
@@ -90,6 +111,7 @@ type Board = 'runs' | 'wickets' | 'sixes';
 function Players({ matchId }: { matchId: string }) {
   const [rows, setRows] = useState<PlayerRow[] | null>(null);
   const [win, setWin] = useState<StatsWindow | null>(null);
+  const [squads, setSquads] = useState<Array<{ team: string; short: string; players: string[]; bowlers: string[] }>>([]);
   const [board, setBoard] = useState<Board>('runs');
   const [error, setError] = useState<string | null>(null);
 
@@ -99,6 +121,7 @@ function Players({ matchId }: { matchId: string }) {
       (r) => {
         setRows(r.players);
         setWin(r.window);
+        setSquads(r.squads);
       },
       (e: ApiError) => setError(e.message),
     );
@@ -122,7 +145,7 @@ function Players({ matchId }: { matchId: string }) {
       <div className="card rank-card">
         <div className="rank-head">
           <h2>Top performers</h2>
-          {win && <span className="muted small">last {win.games} games</span>}
+          {win && <span className="muted small">{win.games > 1 ? `last ${win.games} games` : 'this match'}</span>}
         </div>
         <div className="filter-chips" role="group" aria-label="Rank by">
           {(['runs', 'wickets', 'sixes'] as Board[]).map((b) => (
@@ -153,7 +176,7 @@ function Players({ matchId }: { matchId: string }) {
       </div>
 
       <div className="squads">
-        {SQUADS.map((s) => {
+        {squads.map((s) => {
           const c = teamColor(s.team);
           return (
             <div key={s.team} className="squad">
@@ -163,9 +186,9 @@ function Players({ matchId }: { matchId: string }) {
               </div>
               <ul>
                 {s.players.map((name) => {
-                  const m = playerMeta(name);
                   const r = byName.get(name);
-                  const stat = r ? (m.role === 'Bowler' && r.bowling.innings ? `${r.bowling.wickets} wkts` : `${r.batting.runs} runs`) : '';
+                  const m = { role: (s.bowlers.includes(name) ? 'Bowler' : 'Batter') as 'Batter' | 'Bowler', number: s.players.indexOf(name) + 1 };
+                  const stat = r ? (m.role === 'Bowler' && r.bowling.innings ? `${r.bowling.wickets} wkts` : r.batting.innings ? `${r.batting.runs} runs` : 'yet to bat') : '';
                   return (
                     <li key={name}>
                       <button className="squad-row" onClick={() => openPlayer(name)}>
@@ -187,13 +210,16 @@ function Players({ matchId }: { matchId: string }) {
 export function Stats({ store }: { store: LiveStore }) {
   const [view, setView] = useState<'highlights' | 'players'>('highlights');
   const matchId = store.state.matchId;
+  const match = useLive(store, (s) => s.match);
+  const other = (team: string) => (match ? (team === match.teamA ? match.teamB : match.teamA) : '');
+  const recorded = match?.source?.kind === 'recorded';
   return (
     <div className="stats">
       <div className="seg wide" role="group" aria-label="Stats view">
         <button aria-pressed={view === 'highlights'} onClick={() => setView('highlights')}>Highlights</button>
         <button aria-pressed={view === 'players'} onClick={() => setView('players')}>Players</button>
       </div>
-      {view === 'highlights' ? <Highlights matchId={matchId} /> : <Players matchId={matchId} />}
+      {view === 'highlights' ? <Highlights matchId={matchId} other={other} recorded={recorded} /> : <Players matchId={matchId} />}
     </div>
   );
 }

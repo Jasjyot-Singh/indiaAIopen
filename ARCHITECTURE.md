@@ -61,6 +61,7 @@ sequenceDiagram
 2. **`seq` comes from the row lock.** `last_seq + 1` is assigned inside a transaction that holds `SELECT … FOR UPDATE` on the match row, so `seq` is gap-free and strictly increasing, with no separate sequence object to drift.
 3. **Exactly one bowler.** Leadership is a Redis lock (`SET NX PX`, 6 s TTL, renewed every 2 s). Every write is also **fenced** by `sim_epoch`: a new leader bumps the epoch in Postgres, so a paused or partitioned old leader that wakes up fails the epoch check instead of writing a duplicate ball.
 4. **Side effects run after the commit, on the leader only.** Prediction scoring, commentary, summaries and push each happen exactly once however many machines there are. Scoring is idempotent (`WHERE status = 'pending'`).
+5. **Where deliveries come from (`sim/source.ts`).** The leader asks a `MatchSource` for the next ball. `simulated` is the seeded engine with fictional squads. `ind-pak-2022` replays the real India v Pakistan T20 World Cup 2022 match (Cricsheet, 251 deliveries), row by row, then loops. A source is a pure `step(state) → {delivery, state, events}`, so everything downstream (seq, fencing, predictions, commentary, Ask, profiles) is identical for real and simulated data. `useSource()` also sets the squads that the AI facts, Ask scope checks and player lists read. A match left mid-game by another source is taken over as a new cycle, so the two never share a scorecard.
 
 ## 3. Data model
 
@@ -77,7 +78,7 @@ erDiagram
 
   users { uuid id PK; text email UK; text password_hash; text name; text role "fan|admin" }
   matches { text id PK; bigint last_seq; int cycle; int innings; int current_over; bool innings_complete; jsonb sim_state; bigint sim_epoch }
-  balls { text match_id PK; bigint seq PK; int cycle; int innings; int over; int ball_in_over; text batter; text bowler; int runs_bat; text extras_type; int extras_runs; bool is_legal; text wicket_type; jsonb score; text_arr events; text commentary }
+  balls { text match_id PK; bigint seq PK; int cycle; int innings; int over; int ball_in_over; text batter; text bowler; int runs_bat; text extras_type; int extras_runs; bool is_legal; text wicket_type; text fielder; jsonb score; text_arr events; text commentary }
   predictions { bigserial id PK; uuid user_id; text match_id; int cycle; int innings; int over; text bucket; text status "pending|scored|void"; int points }
   chat_messages { bigserial id PK; text match_id; uuid user_id; text text }
   innings_summaries { text match_id PK; int cycle PK; int innings PK; jsonb summary }
@@ -140,10 +141,10 @@ The teams and players are **fictional**, so the model has no real-world statisti
 
 ### Player profiles and highlights
 
-- **Source:** every number comes from the stored balls of the retained games (the demo keeps about 20), grouped by innings and passed through the same `computeScore` that draws the scorecard. A profile can't disagree with a scorecard, and `players.test.ts` reconciles the totals with the raw balls.
+- **Source:** every number comes from the stored balls: in simulated mode the retained games (about 20); with the recorded match, the current replay only (summing loops would multiply real figures). Either way, grouped by innings and passed through the same `computeScore` that draws the scorecard. A profile can't disagree with a scorecard, and `players.test.ts` reconciles the totals with the raw balls.
 - **Caching:** profiles and highlights are recomputed at most every 4 s per instance with a single in-flight query, so a crowd opening profiles costs one read of about 1,500 rows per ball, not one per fan.
 - **AI player summary:** numbered facts about the player go to the model. It must cite them, and the number verifier from Ask applies. The summary is frozen at the last finished game (so it isn't rewritten every ball) and limited to 6 generations a minute. Otherwise the template is used.
-- **Replays, not video:** the match is simulated, so there's no footage, and real clips are copyrighted. Each highlight carries a shot direction and distance, drawn as an animated SVG replay. Direction comes from the commentary when it names a fielding position ("through the covers"), so the replay never contradicts it. Otherwise it's derived from a hash of `seq`, so it's identical on every machine. Wagon wheels use the same function.
+- **Replays, not video:** real clips are copyrighted, and Cricsheet data has no shot direction. Each replay shows the bowler running in and the delivery, then the stroke, with the real batter's and bowler's Commons photos as the field markers. Each highlight carries a shot direction and distance, drawn as an animated SVG replay. Direction comes from the commentary when it names a fielding position ("through the covers"), so the replay never contradicts it. Otherwise it's derived from a hash of `seq`, so it's identical on every machine. Wagon wheels use the same function.
 
 ## 6. Trade-offs
 
@@ -158,7 +159,7 @@ The teams and players are **fictional**, so the model has no real-world statisti
 | Client-side scorecard (pure `computeScore`, shared logic) | Refetching `/matches/:id` at each over | Thousands of fans would all refetch on the same tick. Instead, every ball updates the card locally at no server cost. |
 | Rules before the LLM in Ask | LLM for everything | Instant, free and correct by construction for most questions. It also keeps working when the free-tier LLM is rate-limited. |
 | Animated SVG replays | Video clips | No footage exists for a simulated match, and real clips are copyrighted. Replays are tiny, instant, offline-capable and consistent with the commentary. |
-| Fictional teams | Real fixtures | No licensing, and no hallucinated "career stats" from the model's training data. |
+| Recorded real match (Cricsheet) through the live pipeline | A live paid cricket API, or fictional teams only | Real names and real numbers without a paid feed. The data is open (ODC-By). Ask stays scoped to this match: it answers about real players' innings here and refuses career or other-match questions, so the model can't fall back on remembered stats. The simulator stays as the test fixture. |
 | `CORS_ORIGIN=*` | Allow-list | Auth is a Bearer token in a header, never a cookie, so a wildcard can't enable CSRF. It also lets graders call the API from anywhere. |
 
 ## 7. Walkthrough questions
@@ -202,7 +203,7 @@ In order of what fails first:
 
 | Test | Result |
 |---|---|
-| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players) | 212 passing |
+| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players) | 219 passing |
 | Chaos: real Redis stopped for 15 s under 2 instances | 0 gaps, 0 duplicates on both; one leader throughout; max latency 3.0 s at the moment of failure |
 | Local load: 200 clients across 2 instances, 20 reconnects | p99 10 ms, 0 missed |
 | **Live** load: 50 clients against the Fly URL, 10 reconnects | p50 74 ms · p99 89 ms · 100% under 1 s · 0 missed / duplicate / out of order |

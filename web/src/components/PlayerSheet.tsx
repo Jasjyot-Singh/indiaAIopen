@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { Highlight, PlayerProfile, PlayerSummary, StatsWindow } from '../types';
 import { onOpenPlayer } from '../ui';
+import { useLive, type LiveStore } from '../live';
 import { PlayerAvatar, TeamCrest, teamColor } from './Art';
 import { Replay, WagonWheel } from './Replay';
+import { PHOTOS } from '../photos';
+import { usePanel } from './Feed';
 
 interface Data {
   window: StatsWindow;
@@ -22,7 +25,10 @@ const Tile = ({ label, value, sub }: { label: string; value: React.ReactNode; su
 const dash = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v);
 
 /** Player profile: opened from any player name in the app. */
-export function PlayerSheet({ matchId }: { matchId: string }) {
+export function PlayerSheet({ store }: { store: LiveStore }) {
+  const matchId = store.state.matchId;
+  const real = useLive(store, (s) => s.match?.source?.kind === 'recorded');
+  const match = useLive(store, (s) => s.match);
   const ref = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState<string | null>(null);
   const [data, setData] = useState<Data | null>(null);
@@ -54,6 +60,8 @@ export function PlayerSheet({ matchId }: { matchId: string }) {
   const c = teamColor(p?.team ?? '');
   const b = p?.batting;
   const bw = p?.bowling;
+  const photo = name ? PHOTOS[name] : undefined;
+  const [hlOpen, setHlOpen] = usePanel('kb:panel:ps-highlights', true);
 
   return (
     <dialog ref={ref} className="dialog sheet" aria-labelledby="ps-name" onClose={() => setName(null)}>
@@ -84,7 +92,14 @@ export function PlayerSheet({ matchId }: { matchId: string }) {
         {data && p && b && bw && (
           <>
             <p className="muted small">
-              Across the last {data.window.games} games of the demo loop (games {data.window.fromCycle}–{data.window.toCycle}). Fictional player; every number is computed from stored deliveries.
+              {real
+                ? 'This match so far, as the recorded game is replayed ball by ball. Every number is computed from the real deliveries.'
+                : `Across the last ${data.window.games} games of the demo loop (games ${data.window.fromCycle}–${data.window.toCycle}). Fictional player; every number is computed from stored deliveries.`}
+              {photo && (
+                <>
+                  {' '}Photo: <a href={photo.page} target="_blank" rel="noreferrer">{photo.author}</a>, {photo.license}.
+                </>
+              )}
             </p>
 
             <section className="ps-summary" aria-label="AI summary">
@@ -112,13 +127,13 @@ export function PlayerSheet({ matchId }: { matchId: string }) {
                   <Tile label="Runs" value={b.runs} sub={`${b.innings} inns`} />
                   <Tile label="Strike rate" value={b.strikeRate} />
                   <Tile label="Average" value={dash(b.average)} sub={`${b.notOuts} not out`} />
-                  <Tile label="Highest" value={b.highest ? `${b.highest.runs}${b.highest.notOut ? '*' : ''}` : '–'} sub={b.highest ? `game ${b.highest.cycle}` : undefined} />
+                  <Tile label="Highest" value={b.highest ? `${b.highest.runs}${b.highest.notOut ? '*' : ''}` : '–'} sub={b.highest && !real ? `game ${b.highest.cycle}` : undefined} />
                   <Tile label="Fours" value={b.fours} />
                   <Tile label="Sixes" value={b.sixes} />
                   <Tile label="30s / 50s" value={`${b.thirties} / ${b.fifties}`} sub={b.hundreds ? `${b.hundreds} hundreds` : undefined} />
                   <Tile label="Ducks" value={b.ducks} />
                 </div>
-                <div className="ps-row">
+                {b.form.length > 1 && <div className="ps-row">
                   <span className="eyebrow">Recent form</span>
                   <ol className="form" aria-label="Last five innings, newest first">
                     {b.form.map((i) => (
@@ -127,7 +142,7 @@ export function PlayerSheet({ matchId }: { matchId: string }) {
                       </li>
                     ))}
                   </ol>
-                </div>
+                </div>}
                 {Object.keys(b.dismissals).length > 0 && (
                   <div className="ps-row">
                     <span className="eyebrow">How out</span>
@@ -150,7 +165,7 @@ export function PlayerSheet({ matchId }: { matchId: string }) {
                 <div className="tiles">
                   <Tile label="Wickets" value={bw.wickets} sub={`${bw.innings} inns`} />
                   <Tile label="Economy" value={dash(bw.economy)} />
-                  <Tile label="Best" value={bw.best ? `${bw.best.wickets}/${bw.best.runs}` : '–'} sub={bw.best ? `game ${bw.best.cycle}` : undefined} />
+                  <Tile label="Best" value={bw.best ? `${bw.best.wickets}/${bw.best.runs}` : '–'} sub={bw.best && !real ? `game ${bw.best.cycle}` : undefined} />
                   <Tile label="Overs" value={bw.overs} />
                   <Tile label="Average" value={dash(bw.average)} />
                   <Tile label="Dot balls" value={`${dash(bw.dotPct)}%`} sub={`${bw.dots} dots`} />
@@ -162,19 +177,27 @@ export function PlayerSheet({ matchId }: { matchId: string }) {
 
             {data.highlights.length > 0 && (
               <>
-                <h3 className="ps-h">Highlights</h3>
-                {replay && <Replay key={replay.id} h={replay} className="ps-replay" />}
+                <div className="ps-h panel-head flat">
+                  <h3 id="ps-hl-h">Highlights <span className="panel-count">{data.highlights.length}</span></h3>
+                  <button className="panel-toggle" aria-expanded={hlOpen} aria-controls="ps-hl" onClick={() => setHlOpen(!hlOpen)}>
+                    {hlOpen ? 'Hide' : 'Show'}
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className={hlOpen ? 'up' : ''}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </button>
+                </div>
+                {hlOpen && <div id="ps-hl">
+                {replay && <Replay key={replay.id} h={replay} className="ps-replay" bowlerTeam={match ? (replay.battingTeam === match.teamA ? match.teamB : match.teamA) : ''} />}
                 <ul className="mini-hl">
                   {data.highlights.map((h) => (
                     <li key={h.id}>
                       <button className={`mini-hl-btn hl-${h.type} ${replay?.id === h.id ? 'on' : ''}`} onClick={() => setReplay(h)} aria-pressed={replay?.id === h.id}>
                         <span className={`hl-dot hl-${h.type}`} aria-hidden="true" />
                         <span className="mini-t">{h.title}</span>
-                        <span className="mini-m">G{h.cycle} · {h.overBall} ov · {h.scoreAfter}</span>
+                        <span className="mini-m">{real ? '' : `G${h.cycle} · `}{h.overBall} ov · {h.scoreAfter}</span>
                       </button>
                     </li>
                   ))}
                 </ul>
+                </div>}
               </>
             )}
           </>
