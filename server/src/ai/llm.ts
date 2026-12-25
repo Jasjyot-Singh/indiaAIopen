@@ -62,7 +62,7 @@ export class HttpLlm implements Llm {
   constructor(
     private providers: Provider[],
     private store: Store,
-    private limits: { rpm: number; daily: number },
+    private limits: { rpm: number; daily: number; commentaryShare?: number },
   ) {
     this.enabled = providers.length > 0;
   }
@@ -74,8 +74,13 @@ export class HttpLlm implements Llm {
     // the daily generation cap, so fans' Ask questions and innings summaries always have quota left.
     // Checked first, so shed commentary doesn't consume the shared budget.
     if (o.purpose === 'commentary') {
+      const share = this.limits.commentaryShare ?? 0.6;
+      if (share <= 0) {
+        this.s.shed++;
+        throw new LlmUnavailable('AI commentary is off');
+      }
       const c = await this.store.hitRateLimit('llm:rpm:commentary', Math.max(1, Math.floor(this.limits.rpm * 0.35)), 60_000);
-      if (!c.allowed || (await this.store.incr(`llm:day:commentary:${day}`)) > Math.floor(this.limits.daily * 0.6)) {
+      if (!c.allowed || (await this.store.incr(`llm:day:commentary:${day}`)) > Math.floor(this.limits.daily * share)) {
         this.s.shed++;
         throw new LlmUnavailable('commentary budget exhausted');
       }
@@ -143,7 +148,7 @@ export class HttpLlm implements Llm {
       });
       if (res.status === 429) {
         const ra = Number(res.headers.get('retry-after'));
-        throw new ProviderError(`${p.name} HTTP 429`, Number.isFinite(ra) && ra > 0 ? Math.min(ra, 120) * 1000 : 20_000);
+        throw new ProviderError(`${p.name} HTTP 429`, Number.isFinite(ra) && ra > 0 ? Math.min(ra, 3600) * 1000 : 20_000);
       }
       if (!res.ok) throw new ProviderError(`${p.name} HTTP ${res.status}`);
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
@@ -158,13 +163,19 @@ export class HttpLlm implements Llm {
 
 export function createLlm(
   cfg: {
-    GROQ_API_KEY?: string; GROQ_MODEL: string; GROQ_MODERATION_MODEL?: string;
+    GROQ_API_KEY?: string; GROQ_MODEL: string; GROQ_MODERATION_MODEL?: string; GROQ_FALLBACK_MODELS?: string; LLM_COMMENTARY_SHARE?: number;
     OPENROUTER_API_KEY?: string; OPENROUTER_MODEL: string; LLM_RPM: number; LLM_DAILY_CAP: number;
   },
   store: Store,
 ): Llm {
   const providers: Provider[] = [];
-  if (cfg.GROQ_API_KEY) providers.push({ name: 'groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: cfg.GROQ_API_KEY, model: cfg.GROQ_MODEL, moderationModel: cfg.GROQ_MODERATION_MODEL || undefined });
+  const groqUrl = 'https://api.groq.com/openai/v1/chat/completions';
+  if (cfg.GROQ_API_KEY) {
+    providers.push({ name: 'groq', url: groqUrl, key: cfg.GROQ_API_KEY, model: cfg.GROQ_MODEL, moderationModel: cfg.GROQ_MODERATION_MODEL || undefined });
+    // Per-model quotas: each fallback model is its own budget on the same key.
+    for (const model of (cfg.GROQ_FALLBACK_MODELS ?? '').split(',').map((m) => m.trim()).filter((m) => m && m !== cfg.GROQ_MODEL))
+      providers.push({ name: 'groq', url: groqUrl, key: cfg.GROQ_API_KEY, model });
+  }
   if (cfg.OPENROUTER_API_KEY) providers.push({ name: 'openrouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: cfg.OPENROUTER_API_KEY, model: cfg.OPENROUTER_MODEL });
-  return new HttpLlm(providers, store, { rpm: cfg.LLM_RPM, daily: cfg.LLM_DAILY_CAP });
+  return new HttpLlm(providers, store, { rpm: cfg.LLM_RPM, daily: cfg.LLM_DAILY_CAP, commentaryShare: cfg.LLM_COMMENTARY_SHARE });
 }

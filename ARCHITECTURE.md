@@ -204,7 +204,7 @@ In order of what fails first:
 
 | Test | Result |
 |---|---|
-| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players) | 220 passing |
+| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players) | 221 passing |
 | Chaos: real Redis stopped for 15 s under 2 instances | 0 gaps, 0 duplicates on both; one leader throughout; max latency 3.0 s at the moment of failure |
 | Local load: 200 clients across 2 instances, 20 reconnects | p99 10 ms, 0 missed |
 | **Live** load: 50 clients against the Fly URL, 10 reconnects | p50 74 ms · p99 89 ms · 100% under 1 s · 0 missed / duplicate / out of order |

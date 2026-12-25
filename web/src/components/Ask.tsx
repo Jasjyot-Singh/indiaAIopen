@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import type { LiveStore } from '../live';
+import { useLive } from '../live';
 import type { AskResult } from '../types';
 
-const SUGGESTIONS = ["What's the score?", 'What do they need?', 'Who is the top scorer?', 'Best bowler so far?', 'How many sixes?', 'How did the last wicket fall?'];
+const SUGGESTIONS = ["What's the score?", 'Explain the match so far', 'What do they need?', 'Who is the top scorer?', 'Best bowler so far?', 'How many sixes?', 'How did the last wicket fall?'];
 
 interface QA {
   id: number;
@@ -19,7 +20,7 @@ const SpeechRec: (new () => Recognition) | undefined = (window as any).SpeechRec
 const SOURCE_LABEL: Record<AskResult['source'], string> = {
   rules: 'From the live scorecard',
   ai: 'AI answer · every number verified',
-  facts: 'AI answer withheld, showing the facts',
+  facts: 'Showing the live facts',
   refusal: 'Not answerable from match data',
 };
 
@@ -34,6 +35,8 @@ export function Ask({ store }: { store: LiveStore }) {
   const rec = useRef<Recognition | null>(null);
   const nextId = useRef(1);
   const inputRef = useRef<HTMLInputElement>(null);
+  const recorded = useLive(store, (s) => s.match?.source?.kind === 'recorded');
+  const example = recorded ? 'e.g. How many runs has Virat Kohli scored?' : 'e.g. How many runs has Arjun Mehta scored?';
 
   useEffect(() => () => rec.current?.abort(), []);
 
@@ -105,7 +108,7 @@ export function Ask({ store }: { store: LiveStore }) {
           value={q}
           maxLength={300}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={lang === 'hi-IN' ? 'स्कोर क्या है?' : 'e.g. How many runs has Arjun scored?'}
+          placeholder={lang === 'hi-IN' ? 'स्कोर क्या है?' : example}
           autoComplete="off"
           enterKeyHint="send"
         />

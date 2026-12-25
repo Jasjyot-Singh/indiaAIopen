@@ -52,7 +52,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (220 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (221 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 ```
 
@@ -129,7 +129,7 @@ WebSocket message types:
 | M4 | Predictions: lock at the first ball, one per over, 10/3 scoring, live leaderboard | ✅ | `predictions.test.ts` (incl. 10 parallel duplicates, racing the ball) |
 | M5 | Chat: realtime, 5 per 10 s, AI moderation 422 | ✅ | `chat.test.ts`; local tier blocks targeted threats even when the AI tier is rate-limited |
 | M6a | AI commentary per ball, never blocking, grounded | ✅ | number verifier + template fallback, `ai-unit.test.ts` |
-| M6b | **Ask the match**, grounded, refuses what it can't answer | ✅ | `ask.test.ts`: rules, verified AI answers, hallucinated numbers withheld, injection, refusals |
+| M6b | **Ask the match**, grounded, refuses what it can't answer | ✅ | `ask.test.ts`: rules, verified AI answers, hallucinated numbers withheld, injection, refusals. Greetings, thanks, help, recaps and "who's winning" are answered from the scorecard with no AI call; when the AI is out of quota the fan gets the live state with receipts instead of a dead end. Groq's free tier allows 100 requests/day per model, so generation falls back across three models and ball commentary uses templates in production, leaving the AI budget for fans' questions |
 | M7 | Mobile-first UI, loading/empty/error/offline states, a11y | ✅ | browser E2E 25/25 (mobile + desktop); labelled controls, ARIA tabs with arrow keys, live announcer for wickets, 44 px targets, reduced motion |
 | G1 | 2 instances over Redis pub/sub | ✅ | `redis-scale.test.ts`: cross-instance fan-out, shared rate limit, leader failover < 7 s |
 | Resilience | Keeps running if Redis is down or over its free quota | ✅ | `resilience.test.ts` (dead Redis stub: Postgres lease leader, Postgres backstop to the other instance, gap fill, concurrent migrations); real chaos test below |

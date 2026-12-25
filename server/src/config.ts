@@ -25,11 +25,17 @@ const schema = z.object({
   GROQ_MODEL: z.string().default('openai/gpt-oss-20b'),
   // Separate model (and so a separate provider rate limit) for chat moderation.
   GROQ_MODERATION_MODEL: z.string().default('openai/gpt-oss-safeguard-20b'),
+  // Groq rate-limits per model (the free tier allows 100 requests/day each), so generation falls
+  // back through these when the main model is out of quota. Comma-separated; empty for none.
+  GROQ_FALLBACK_MODELS: z.string().default('openai/gpt-oss-120b,qwen/qwen3.8-27b'),
   OPENROUTER_API_KEY: z.string().optional(),
   OPENROUTER_MODEL: z.string().default('meta-llama/llama-3.1-8b-instruct'),
   // Budgets so a forever-running simulator can't exhaust a provider quota.
   LLM_RPM: z.coerce.number().int().positive().default(28),
   LLM_DAILY_CAP: z.coerce.number().int().positive().default(10000),
+  // Share of the daily generation cap that ball commentary may use (0 = templates only, so the whole
+  // budget is kept for fans' questions and summaries).
+  LLM_COMMENTARY_SHARE: z.coerce.number().min(0).max(1).default(0.6),
   INSTANCE_ID: z.string().optional(),
   // Web Push (wicket alerts). Optional: without keys the feature reports itself disabled.
   VAPID_PUBLIC_KEY: z.string().optional().transform((v) => v || undefined),

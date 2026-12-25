@@ -14,9 +14,11 @@ primary_region = "sin"      # Singapore: ~55 ms to Upstash Mumbai, close to fans
   SIM_INTERVAL_MS = "2500"
   SIM_OVERS = "5"
   SIM_SOURCE = "ind-pak-2022"
-  # Groq free tier: ~1000 requests/day and a small tokens-per-minute limit per model.
+  # Groq free tier: 100 requests/day per model (main + 2 fallbacks = ~300). Commentary uses its
+  # built-in templates so the whole AI budget goes to fans' Ask questions and summaries.
   LLM_RPM = "20"
-  LLM_DAILY_CAP = "900"
+  LLM_DAILY_CAP = "280"
+  LLM_COMMENTARY_SHARE = "0"
 
 [http_service]
   internal_port = 8080

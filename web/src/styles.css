@@ -844,3 +844,11 @@ body {
 .tl-list { grid-template-columns: minmax(0, 1fr); }
 .tl-post, .tl-card, .h2h-list > li, .st-card { min-width: 0; }
 .stats, .st-stack, .tl { min-width: 0; max-width: 100%; }
+
+/* ---------- checkboxes: drawn explicitly, so no browser/OS theme renders them as a dark square */
+.check input { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; margin: 0; border-radius: 6px; border: 1.5px solid #9cc7d8; background: #fff; display: grid; place-items: center; cursor: pointer; transition: background .15s, border-color .15s; }
+.check input::after { content: ''; width: 10px; height: 6px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform .15s; }
+.check input:checked { background: var(--primary); border-color: var(--primary); }
+.check input:checked::after { transform: translateY(-1px) rotate(-45deg) scale(1); }
+.check input:focus-visible { outline: 3px solid rgba(8, 145, 178, .35); outline-offset: 2px; }
+@media (forced-colors: active) { .check input { appearance: auto; } }
