@@ -504,3 +504,40 @@ tbody th .link-btn { color: var(--primary-2); font-weight: 700; }
 .fow-chips li { display: flex; flex-direction: column; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: .3rem .55rem; font-size: .76rem; line-height: 1.25; }
 .fow-chips strong { font-size: .9rem; color: var(--wicket); }
 .sb-game { right: .7rem; max-width: max-content; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- player profile header (portrait stage + overlapping card) */
+.ph-stage { position: relative; height: 330px; overflow: hidden; background:
+  radial-gradient(120% 80% at 50% 100%, var(--team, #0891b2) 0%, transparent 70%),
+  linear-gradient(165deg, #67e8f9 0%, #0ea5e9 45%, var(--team-dark, #0369a1) 100%); }
+.ph-stage::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, rgba(255, 255, 255, .07) 0 2px, transparent 2px 22px); pointer-events: none; }
+.ph-code { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); font-size: 9rem; font-weight: 900; letter-spacing: -.04em; color: rgba(255, 255, 255, .16); line-height: 1; user-select: none; }
+.ph-portrait { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); height: 96%; aspect-ratio: 4 / 5; object-fit: cover; z-index: 1;
+  -webkit-mask-image: radial-gradient(75% 90% at 50% 38%, #000 58%, transparent 100%); mask-image: radial-gradient(75% 90% at 50% 38%, #000 58%, transparent 100%); }
+.ph-avatar { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); z-index: 1; filter: drop-shadow(0 12px 24px rgba(8, 47, 73, .35)); }
+.ph-back { position: absolute; top: .7rem; left: .7rem; z-index: 2; display: inline-flex; align-items: center; gap: .2rem; min-height: 36px; padding: 0 .75rem 0 .5rem; border: 0; border-radius: 999px; background: rgba(255, 255, 255, .9); color: var(--primary-2); font-weight: 800; font-size: .82rem; cursor: pointer; box-shadow: 0 4px 12px rgba(8, 47, 73, .18); }
+.ph-card { position: relative; z-index: 2; margin: -64px .75rem 0; padding: 1rem 1.05rem 1.05rem; background: #fff; border-radius: 22px; box-shadow: var(--shadow-lg); border: 1px solid var(--border); }
+.ph-id { display: flex; align-items: center; gap: .6rem; }
+.ph-id h2 { margin: 0; font-size: 1.35rem; letter-spacing: -.01em; }
+.ph-meta { margin: .05rem 0 0; font-size: .8rem; color: var(--muted); font-weight: 600; }
+.ph-eyebrow { display: block; margin-top: .8rem; font-size: .68rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.ph-big { display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; }
+.ph-big strong { font-size: 3.2rem; font-weight: 900; letter-spacing: -.04em; line-height: 1; color: var(--text); }
+.ph-unit { font-size: 1.35rem; font-weight: 900; color: var(--primary-2); }
+.ph-chip { margin-left: auto; align-self: center; font-size: .74rem; font-weight: 800; color: var(--accent); background: #dcfce7; padding: .2rem .55rem; border-radius: 999px; }
+.ph-rows { margin: .75rem 0 0; border-top: 1px solid var(--border); }
+.ph-rows > div { display: flex; justify-content: space-between; gap: .8rem; padding: .5rem 0; border-bottom: 1px solid #edf4f8; font-size: .86rem; }
+.ph-rows dt { font-weight: 800; color: var(--primary); text-transform: uppercase; font-size: .72rem; letter-spacing: .06em; align-self: center; }
+.ph-rows dd { margin: 0; font-weight: 700; text-align: right; }
+.ph-cta { display: block; width: 100%; margin-top: .85rem; min-height: 46px; border: 0; border-radius: 14px; background: var(--brand-grad); color: #fff; font-weight: 800; font-size: .95rem; cursor: pointer; box-shadow: 0 8px 20px rgba(14, 165, 233, .35); }
+.ph-cta:active { transform: translateY(1px); }
+@media (prefers-reduced-motion: no-preference) { .ph-portrait { animation: ph-in .45s ease-out both; } @keyframes ph-in { from { opacity: 0; transform: translate(-50%, 12px); } } }
+.video-link { display: flex; align-items: center; gap: .65rem; margin: .2rem 0 .7rem; padding: .6rem .75rem; border-radius: 14px; background: linear-gradient(120deg, #e0f6fd, #fff); border: 1px solid #bae6fd; color: var(--text); text-decoration: none; }
+.video-link strong { display: block; font-size: .88rem; }
+.video-link small { color: var(--muted); font-size: .72rem; }
+.video-play { flex-shrink: 0; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #ef4444; color: #fff; box-shadow: 0 4px 10px rgba(239, 68, 68, .35); }
+.ph-portrait {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22%, #000 78%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent 0, #000 22%, #000 78%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
+  mask-composite: intersect;
+}

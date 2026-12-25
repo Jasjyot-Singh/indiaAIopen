@@ -11,6 +11,19 @@ export const TEAM_COLORS: Record<string, { main: string; dark: string; light: st
   India: { main: '#1d4ed8', dark: '#172554', light: '#dbeafe', ink: '#fff' },
   Pakistan: { main: '#15803d', dark: '#14532d', light: '#dcfce7', ink: '#fff' },
 };
+/** Official video highlights for the recorded match, on the ICC's own site (we link, never copy footage). */
+export function OfficialVideo() {
+  return (
+    <a className="video-link" href="https://www.icc-cricket.com/news/the-king-lives-kohli-masterclass-helps-india-beat-pakistan-in-mcg-thriller" target="_blank" rel="noreferrer">
+      <span className="video-play" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg></span>
+      <span><strong>Watch the official video highlights</strong><small>icc-cricket.com · opens in a new tab</small></span>
+    </a>
+  );
+}
+
+/** The 4:5 portrait crop of a player's Commons photo, for the profile header. */
+export const portraitOf = (name: string) => PHOTOS[name]?.src.replace('/img/players/', '/img/players/portrait/');
+
 export const teamColor = (team: string) => TEAM_COLORS[team] ?? { main: '#0891b2', dark: '#155e75', light: '#cffafe', ink: '#fff' };
 
 const hash = (s: string) => [...s].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
