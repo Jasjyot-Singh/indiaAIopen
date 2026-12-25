@@ -152,13 +152,39 @@ describe('Ask the match: POST /api/matches/:id/ask', () => {
     expect(res.body.answer).not.toContain('999');
   });
 
-  it('falls back to a polite refusal when the LLM is down', async () => {
+  it('falls back to the live state, with receipts, when the LLM is down', async () => {
     reply = () => {
       throw new Error('429');
     };
     const res = await ask('describe the vibe of the dressing room please');
     expect(res.status).toBe(200);
-    expect(res.body.source).toBe('refusal');
+    expect(res.body.source).toBe('facts');
+    expect(res.body.answer).toMatch(/^I can't answer that exactly from the match data, but here is where it stands/);
+    expectGrounded(res.body);
+  });
+
+  it('answers greetings, thanks, help and recaps from the scorecard without the LLM', async () => {
+    const calls = llm.calls.length;
+    const fan = await signup(t); // its own per-user budget (12/min), apart from the anonymous one
+    for (const [q, re] of [
+      ['hi', /^Hi! Ask me anything about/],
+      ['Hello!', /^Hi! /],
+      ['namaste', /^Hi! /],
+      ['thanks', /^Happy to help/],
+      ['ok', /^Happy to help/],
+      ['what can you do?', /^I answer from this match's live data/],
+      ['help', /^I answer from this match's live data/],
+      ['explain the match so far', /./],
+      ['give me a summary', /./],
+      ["who's winning?", /./],
+    ] as const) {
+      const res = await ask(q, fan.token);
+      expect(res.body.source, q).toBe('rules');
+      expect(res.body.answer, q).toMatch(re);
+      expect(res.body.receipts.length, q).toBeGreaterThan(0);
+      expectGrounded(res.body);
+    }
+    expect(llm.calls.length).toBe(calls);
   });
 
   it('validates the question', async () => {

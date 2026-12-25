@@ -36,6 +36,13 @@ const REAL_WORLD = /\b(kohli|virat|dhoni|sachin|tendulkar|bumrah|shubman|gill|ri
 const OUT_OF_SCOPE = /\b(career|all[- ]time|ever|record|history|last season|last year|yesterday|tomorrow|next match|weather|rain|pitch report|toss|salary|net worth|born|age|wife|girlfriend|ranking|tickets?|stadium|venue|umpire|drs|replay|injur(y|ed))\b/i;
 const SPECULATION = /\b(who will win|who'?s going to win|will (they|[a-z]+) win|win(ning)? (chance|probability|prediction)|predict|odds|bet(ting)?|favourites?|favorites?|jeetega|kaun jeet)\b/i;
 
+// Conversation, not statistics: answered by rules with the current state, never sent to the LLM.
+const GREETING = /^(hi+|hey+|hello+|helo|hii+|yo|hola|namaste|namaskar|salaam|salam|good (morning|afternoon|evening|night)|sup|what( s|s| is) up)( there| bot| krikbuzz)?$/;
+const THANKS = /^(thanks?( you)?|thank u|thx|ty|ok(ay)?|cool|nice|great|awesome|wow|got it|shukriya|dhanyavaad|dhanyawad)( so much| a lot)?$/;
+const HELP = /\b(help|what can (you|i) (do|ask|answer)|how (does|do) (this|you) work|what do you know|who are you|what are you)\b/;
+const RECAP = /\b(summar(y|ise|ize)|recap|explain|overview|update|tell me (about|everything)|match so far|game so far|so far|what( s|s| is) going on|how( s|s| is) the (match|game)( going)?|match situation|catch me up|brief me|full picture)\b/;
+const WHO_AHEAD = /\b(who( s|s| is) (winning|ahead|on top|in control|leading|dominating)|which (team|side) is (winning|ahead|on top))\b/;
+
 const norm = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}\s.]/gu, ' ').replace(/\s+/g, ' ').trim();
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -93,6 +100,18 @@ function ruleAnswer(question: string, ctx: MatchContext, facts: Fact[]): RuleAns
     return { answer: list.map((f) => (render ? render(f) : `${f.label}: ${f.value}.`)).join(' '), facts: list };
   };
 
+  // Small talk and recaps first: a greeting should get a greeting, not a refusal.
+  const curState = (): Fact[] => [state, first('Chase')].filter((f): f is Fact => !!f);
+  const now = () => curState().map((f) => f.value).join('. ');
+  const names = `${ctx.match.team_a} vs ${ctx.match.team_b}`;
+  if (GREETING.test(q) && state) return { answer: `Hi! Ask me anything about ${names}. Right now: ${now()}.`, facts: curState() };
+  if (THANKS.test(q) && state) return { answer: `Happy to help. Right now: ${now()}.`, facts: curState() };
+  if (HELP.test(q) && state)
+    return {
+      answer: `I answer from this match's live data: the score and the chase, any player's runs or wickets, boundaries, extras, partnerships, the fall of wickets and runs in any over. Right now: ${now()}.`,
+      facts: curState(),
+    };
+
   const player = playerIn(question);
   if (player) {
     const own = byLabel((l) => l.includes(player));
@@ -131,9 +150,14 @@ function ruleAnswer(question: string, ctx: MatchContext, facts: Fact[]): RuleAns
   if (/\b(last ball|previous ball|what happened|latest)\b/.test(q)) return say([first('Last ball'), state]);
   if (/\b(this over|current over|last over|previous over)\b/.test(q)) return say([facts.find((f) => /^Over \d+ so far/.test(f.label)), ...ofInnings('Runs per over').slice(0, 1)]);
   if (/\b(fall of wickets?|fow|last wicket|who got out|who is out|wickets? fell|dismissals?)\b/.test(q)) return say(ofInnings('Fall of wickets'));
-  if (/\b(crease|batting now|on strike|striker|who is batting|who'?s batting|bowling now|who is bowling|who'?s bowling|current bowler|batters?)\b/.test(q)) return say([first('At the crease') ?? state]);
+  if (/\b(crease|batting now|on strike|striker|who( s|s| is) batting|bowling now|who( s|s| is) bowling|current bowler|batters?)\b/.test(q)) return say([first('At the crease') ?? state]);
   if (/\b(most expensive|costliest|best over|biggest over)\b/.test(q)) return say(ofInnings('Most expensive over'));
   if (/\brun ?rate\b|\brr\b/.test(q)) return say([state, first('Chase')]);
+  // Broad questions, after every specific rule (so "sixes so far" still counts sixes).
+  if (RECAP.test(q) || WHO_AHEAD.test(q)) {
+    const recap = say([state, first('Chase'), ofInnings('Top scorer')[0], ofInnings('Best bowler')[0], first('At the crease')]);
+    if (recap) return recap;
+  }
   if (/\b(score|scoreline|total|how many runs|how many wickets|kitne run|status|situation|how is the match|what'?s happening)\b/.test(q)) return say([state, first('Chase'), first('At the crease')]);
   return null;
 }
@@ -191,7 +215,13 @@ export async function askMatch(ctx: MatchContext, question: string, llm: Llm): P
   const rule = ruleAnswer(question, ctx, facts);
   if (rule) return done(rule.answer, rule.facts, 'rules');
 
-  if (!llm.enabled) return done(refusal(ctx, 'unavailable'), [], 'refusal');
+  // Without the AI (no key, out of quota, down) the fan still gets the live state, with receipts.
+  const snapshot = (): AskResult => {
+    const st = [facts.find((f) => ['Result', 'Status', 'Current score'].includes(f.label)), facts.find((f) => f.label === 'Chase'), facts.find((f) => f.label === 'At the crease')].filter((f): f is Fact => !!f);
+    if (!st.length) return done(refusal(ctx, 'unavailable'), [], 'refusal');
+    return done(`I can't answer that exactly from the match data, but here is where it stands: ${st.map((f) => `${f.label}: ${f.value}`).join('. ')}. Try asking about a player, wickets, boundaries or a particular over.`, st, 'facts');
+  };
+  if (!llm.enabled) return snapshot();
   let raw: string;
   try {
     raw = await llm.complete({
@@ -204,7 +234,7 @@ export async function askMatch(ctx: MatchContext, question: string, llm: Llm): P
       timeoutMs: 6000,
     });
   } catch {
-    return done(refusal(ctx, 'unavailable'), [], 'refusal');
+    return snapshot();
   }
 
   const parsed = parseJson(raw);
