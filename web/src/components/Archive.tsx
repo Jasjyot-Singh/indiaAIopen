@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
 import type { Highlight, HighlightType } from '../types';
 import { competition, fmtDate, LIVE_ARCHIVE_ID, useArchiveMatch, useHistory, type ArchiveCard, type Career, type HMatch } from '../history';
 import { openPlayer } from '../ui';
@@ -13,7 +14,6 @@ import { TeamCrest } from './Art';
 
 const opp = (team: string) => (team === 'India' ? 'Pakistan' : 'India');
 const short = (t: string) => (t === 'India' ? 'IND' : t === 'Pakistan' ? 'PAK' : t.slice(0, 3).toUpperCase());
-const year = (d: string) => d.slice(0, 4);
 const ovs = (balls: number) => `${Math.floor(balls / 6)}${balls % 6 ? `.${balls % 6}` : ''}`;
 
 /** How much a moment mattered: the winning hit, wickets and late sixes first, singles of fours last. */
@@ -22,6 +22,25 @@ export function momentScore(h: Highlight): number {
   const late = over >= 15 ? 1.5 : over >= 10 ? 1.15 : 1;
   const base = h.type === 'winning' ? 100 : h.type === 'milestone' ? 70 : h.type === 'wicket' ? 55 : h.type === 'six' ? 45 : 12;
   return base * late + (h.innings === 2 ? 3 : 0);
+}
+
+/* ---------- profile building blocks: exactly four headline tiles, the rest in one quiet strip */
+
+export function Tile4({ tiles }: { tiles: Array<[string, React.ReactNode, string?]> }) {
+  return (
+    <div className="tiles four">
+      {tiles.map(([label, value, sub]) => (
+        <div className="tile" key={label}><span className="tile-v">{value}</span><span className="tile-l">{label}</span>{sub && <span className="tile-s">{sub}</span>}</div>
+      ))}
+    </div>
+  );
+}
+export function StatStrip({ items }: { items: Array<[string, React.ReactNode]> }) {
+  return (
+    <dl className="stat-strip">
+      {items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+    </dl>
+  );
 }
 
 /* ---------- match picker */
@@ -73,13 +92,14 @@ const FILTERS: Array<{ id: HighlightType | 'all'; label: string }> = [
 export function HighlightPlayer({ items, defaultSort = 'best', compact = false, emptyText }: { items: Highlight[]; defaultSort?: 'best' | 'order'; compact?: boolean; emptyText?: string }) {
   const [sort, setSort] = useState<'best' | 'order'>(defaultSort);
   const [type, setType] = useState<HighlightType | 'all'>('all');
-  const [limit, setLimit] = useState(8);
+  const step = compact ? 5 : 8;
+  const [limit, setLimit] = useState(step);
   const list = useMemo(() => {
     const f = items.filter((h) => type === 'all' || h.type === type || (type === 'six' && h.type === 'winning' && h.runsBat === 6));
     return sort === 'best' ? [...f].sort((a, b) => momentScore(b) - momentScore(a)) : [...f].sort((a, b) => a.innings - b.innings || a.seq - b.seq);
   }, [items, sort, type]);
   const [cur, setCur] = useState<Highlight | null>(null);
-  useEffect(() => { setCur(list[0] ?? null); setLimit(8); }, [list]);
+  useEffect(() => { setCur(list[0] ?? null); setLimit(step); }, [list, step]);
 
   if (!items.length) return <p className="empty">{emptyText ?? 'No highlights.'}</p>;
   const counts = (t: HighlightType) => items.filter((h) => h.type === t).length;
@@ -124,7 +144,7 @@ export function HighlightPlayer({ items, defaultSort = 'best', compact = false, 
         ))}
       </ul>
       {list.length > limit && <button className="panel-more" onClick={() => setLimit((l) => l + 12)}>Show more ({list.length - limit} left)</button>}
-      <p className="muted small center">Animated from the real ball-by-ball record. Shot direction is illustrative: the scorecard records what happened, not where the ball went.</p>
+      <p className="hlp-note">{compact ? 'Shot direction is illustrative.' : 'Animated from the real ball-by-ball record. Shot direction is illustrative: the scorecard records what happened, not where the ball went.'}</p>
     </div>
   );
 }
@@ -185,7 +205,33 @@ export function ArchiveHighlights({ id }: { id: string }) {
 
 /* ---------- profile: against the opponent, match by match */
 
-export function PlayerVsMatches({ name, team }: { name: string; team: string }) {
+export function PlayerVsTotals({ name }: { name: string }) {
+  const { data } = useHistory();
+  const p = data?.players.find((x) => x.name === name);
+  if (!data) return <div className="skeleton" style={{ height: 120 }} aria-busy="true" />;
+  if (!p) return <p className="muted">No India v Pakistan T20I record.</p>;
+  const b = p.bat;
+  const w = p.bowl;
+  const outs = b.innings - b.notOuts;
+  const bowlerFirst = w.wickets * 20 > b.runs;
+  const bat = b.innings > 0 && (
+    <>
+      <h4 className="ps-sub">Batting</h4>
+      <Tile4 tiles={[['Runs', b.runs, `${b.innings} inns`], ['Average', outs ? (b.runs / outs).toFixed(1) : '–'], ['Strike rate', b.balls ? ((b.runs / b.balls) * 100).toFixed(1) : '–'], ['Highest', b.highest]]} />
+      <StatStrip items={[['50s', b.fifties], ['4s', b.fours], ['6s', b.sixes], ['Not out', b.notOuts]]} />
+    </>
+  );
+  const bowl = w.innings > 0 && (
+    <>
+      <h4 className="ps-sub">Bowling</h4>
+      <Tile4 tiles={[['Wickets', w.wickets, `${w.innings} inns`], ['Economy', w.balls ? ((w.runs / w.balls) * 6).toFixed(2) : '–'], ['Average', w.wickets ? (w.runs / w.wickets).toFixed(1) : '–'], ['Best', `${w.best[0]}/${w.best[1]}`]]} />
+      <StatStrip items={[['Overs', ovs(w.balls)], ['Runs', w.runs]]} />
+    </>
+  );
+  return <div className="vs-totals">{bowlerFirst ? <>{bowl}{bat}</> : <>{bat}{bowl}</>}</div>;
+}
+
+export function PlayerVsMatches({ name }: { name: string }) {
   const { data } = useHistory();
   // Meetings this player appeared in, and the best of them for the player (most runs, else most wickets).
   const played = useMemo(() => {
@@ -214,21 +260,19 @@ export function PlayerVsMatches({ name, team }: { name: string; team: string }) 
   const mine = m?.highlights.filter((h) => h.batter === name || h.bowler === name || h.playerOut === name) ?? [];
   return (
     <div className="vsm">
-      <span className="eyebrow">Pick a meeting · {played.length} played{id === best && !sel ? ' · showing their best' : ''}</span>
+      <div className="ps-h-row"><h4 className="ps-sub">Match by match</h4><span className="muted small">{id === best && !sel ? 'their best first' : `${played.length} played`}</span></div>
       <MatchPicker value={id ?? ''} onChange={setSel} only={(x) => ids.has(x.id)} />
       {m && (
         <div className="vsm-body">
           <p className="vsm-res"><strong>{fmtDate(m.date)}</strong> · {m.result}</p>
-          <div className="tiles four">
-            {bat && <div className="tile"><span className="tile-v">{bat.runs}{bat.out ? '' : '*'}</span><span className="tile-l">Runs ({bat.balls} balls)</span><span className="tile-s">{bat.out ?? 'not out'}</span></div>}
-            {bat && <div className="tile"><span className="tile-v">{bat.fours} / {bat.sixes}</span><span className="tile-l">4s / 6s</span><span className="tile-s">SR {bat.balls ? ((bat.runs / bat.balls) * 100).toFixed(1) : '–'}</span></div>}
-            {bowl && <div className="tile"><span className="tile-v">{bowl.wickets}/{bowl.runs}</span><span className="tile-l">Bowling ({bowl.overs} ov)</span><span className="tile-s">econ {bowl.balls ? ((bowl.runs / bowl.balls) * 6).toFixed(2) : '–'}</span></div>}
-            {!bat && !bowl && <p className="muted small">Played, but didn't bat or bowl.</p>}
-          </div>
+          <StatStrip items={[
+            ...(bat ? [['Batting', `${bat.runs}${bat.out ? '' : '*'} (${bat.balls})`], ['4s / 6s', `${bat.fours} / ${bat.sixes}`]] as Array<[string, string]> : []),
+            ...(bowl ? [['Bowling', `${bowl.wickets}/${bowl.runs} (${bowl.overs})`]] as Array<[string, string]> : []),
+            ...(bat?.out ? [['Out', bat.out]] as Array<[string, string]> : []),
+          ]} />
           <HighlightPlayer items={mine} compact emptyText={`No boundaries, wickets or milestones for ${name} in this one.`} />
         </div>
       )}
-      <p className="muted small">Team: {team}. Only India v Pakistan T20Is are in this archive.</p>
     </div>
   );
 }
@@ -245,32 +289,24 @@ export function PlayerCareer({ name }: { name: string }) {
   const outs = b.innings - b.notOuts;
   return (
     <div className="career">
-      <p className="muted small">{data.careerNote}: {c.matches} matches, {year(c.from)}–{year(c.to)}. Cricsheet's archive can miss a few games, so totals may sit slightly below official figures.</p>
-      {b.innings > 0 && (
-        <>
-          <h4 className="ps-sub">Batting</h4>
-          <div className="tiles four">
-            <div className="tile"><span className="tile-v">{b.runs.toLocaleString('en-IN')}</span><span className="tile-l">Runs</span><span className="tile-s">{b.innings} inns</span></div>
-            <div className="tile"><span className="tile-v">{outs ? (b.runs / outs).toFixed(1) : '–'}</span><span className="tile-l">Average</span><span className="tile-s">{b.notOuts} not out</span></div>
-            <div className="tile"><span className="tile-v">{b.balls ? ((b.runs / b.balls) * 100).toFixed(1) : '–'}</span><span className="tile-l">Strike rate</span></div>
-            <div className="tile"><span className="tile-v">{b.highest}{b.highestNotOut ? '*' : ''}</span><span className="tile-l">Highest</span></div>
-            <div className="tile"><span className="tile-v">{b.fifties} / {b.hundreds}</span><span className="tile-l">50s / 100s</span></div>
-            <div className="tile"><span className="tile-v">{b.fours} / {b.sixes}</span><span className="tile-l">4s / 6s</span></div>
-            <div className="tile"><span className="tile-v">{b.ducks}</span><span className="tile-l">Ducks</span></div>
-          </div>
-        </>
-      )}
-      {w.innings > 0 && (
-        <>
-          <h4 className="ps-sub">Bowling</h4>
-          <div className="tiles four">
-            <div className="tile"><span className="tile-v">{w.wickets}</span><span className="tile-l">Wickets</span><span className="tile-s">{w.innings} inns</span></div>
-            <div className="tile"><span className="tile-v">{w.balls ? ((w.runs / w.balls) * 6).toFixed(2) : '–'}</span><span className="tile-l">Economy</span><span className="tile-s">{ovs(w.balls)} ov</span></div>
-            <div className="tile"><span className="tile-v">{w.wickets ? (w.runs / w.wickets).toFixed(1) : '–'}</span><span className="tile-l">Average</span></div>
-            <div className="tile"><span className="tile-v">{w.best[0]}/{w.best[1]}</span><span className="tile-l">Best</span><span className="tile-s">{w.threeFors} three-fors</span></div>
-          </div>
-        </>
-      )}
+      {(() => {
+        const bat = b.innings > 0 && (
+          <>
+            <h4 className="ps-sub">Batting</h4>
+            <Tile4 tiles={[['Runs', b.runs.toLocaleString('en-IN'), `${b.innings} inns`], ['Average', outs ? (b.runs / outs).toFixed(1) : '–'], ['Strike rate', b.balls ? ((b.runs / b.balls) * 100).toFixed(1) : '–'], ['Highest', `${b.highest}${b.highestNotOut ? '*' : ''}`]]} />
+            <StatStrip items={[['50s', b.fifties], ['100s', b.hundreds], ['4s', b.fours], ['6s', b.sixes], ['Ducks', b.ducks]]} />
+          </>
+        );
+        const bowl = w.innings > 0 && (
+          <>
+            <h4 className="ps-sub">Bowling</h4>
+            <Tile4 tiles={[['Wickets', w.wickets, `${w.innings} inns`], ['Economy', w.balls ? ((w.runs / w.balls) * 6).toFixed(2) : '–'], ['Average', w.wickets ? (w.runs / w.wickets).toFixed(1) : '–'], ['Best', `${w.best[0]}/${w.best[1]}`]]} />
+            <StatStrip items={[['Overs', ovs(w.balls)], ['3-wkt hauls', w.threeFors]]} />
+          </>
+        );
+        return w.wickets * 20 > b.runs ? <>{bowl}{bat}</> : <>{bat}{bowl}</>;
+      })()}
+      <p className="ps-foot">Source: Cricsheet's archive of men's T20Is. It can miss a few games, so totals may sit slightly below official figures.</p>
     </div>
   );
 }

@@ -7,8 +7,8 @@ import { OfficialVideo, PlayerAvatar, TeamCrest, portraitOf, teamColor } from '.
 import { Replay, WagonWheel } from './Replay';
 import { PHOTOS } from '../photos';
 import { usePanel } from './Feed';
-import { PlayerVs } from './StatsViews';
-import { HighlightPlayer, PlayerCareer, PlayerVsMatches } from './Archive';
+import { HighlightPlayer, PlayerCareer, PlayerVsMatches, PlayerVsTotals, StatStrip, Tile4 } from './Archive';
+import { useHistory } from '../history';
 
 interface Data {
   window: StatsWindow;
@@ -26,6 +26,100 @@ const Tile = ({ label, value, sub }: { label: string; value: React.ReactNode; su
 );
 const dash = (v: number | null | undefined) => (v === null || v === undefined ? '–' : v);
 
+type Scope = 'match' | 'vs' | 'career';
+
+/**
+ * Real-match profile body. Three scopes, never mixed: this match, against the opponent, whole career.
+ * Each shows four headline tiles and a quiet strip of the rest, under a one-line banner that says
+ * exactly what the numbers cover.
+ */
+function RealBody({ data, name, scope, setScope }: { data: Data; name: string; scope: Scope; setScope: (s: Scope) => void }) {
+  const { data: hist } = useHistory();
+  const p = data.player;
+  const b = p.batting;
+  const bw = p.bowling;
+  const opp = p.team === 'India' ? 'Pakistan' : 'India';
+  const photo = PHOTOS[name];
+  const played = hist?.appearances?.[name]?.length;
+  const car = hist?.careers?.[name];
+  const tabs: Array<[Scope, string]> = [['match', 'This match'], ['vs', `vs ${opp}`], ['career', 'Career']];
+  const banner: Record<Scope, [string, string]> = {
+    match: ['This match', 'IND v PAK · MCG · 23 Oct 2022 · replay so far'],
+    vs: [`vs ${opp}`, `India v Pakistan T20Is, 2007–2026${played ? ` · played ${played}` : ''}`],
+    career: ['Career', `All T20Is${car ? ` · ${car.matches} matches · ${car.from.slice(0, 4)}–${car.to.slice(0, 4)}` : ''}`],
+  };
+  const batted = b.innings > 0;
+  const bowled = bw.innings > 0;
+  const inn = b.form[0];
+  const batBlock = batted && (
+    <>
+      <h4 className="ps-sub">Batting</h4>
+      <Tile4 tiles={[['Runs', `${b.runs}${inn?.out ? '' : '*'}`, inn ? `${inn.balls} balls` : undefined], ['Strike rate', b.strikeRate], ['4s', b.fours], ['6s', b.sixes]]} />
+      <StatStrip items={[['Status', inn?.out ? (inn.dismissal ?? 'out') : 'not out']]} />
+    </>
+  );
+  const bowlBlock = bowled && (
+    <>
+      <h4 className="ps-sub">Bowling</h4>
+      <Tile4 tiles={[['Wickets', bw.wickets, `${bw.overs} ov`], ['Runs', bw.runs], ['Economy', dash(bw.economy)], ['Dot balls', bw.dots, `${dash(bw.dotPct)}%`]]} />
+      <StatStrip items={[['4s conceded', bw.foursConceded], ['6s conceded', bw.sixesConceded]]} />
+    </>
+  );
+  return (
+    <>
+      <div className="ps-scopes" role="tablist" aria-label="Which numbers">
+        {tabs.map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={scope === id} aria-controls="ps-panel" className={`ps-scope s-${id} ${scope === id ? 'on' : ''}`} onClick={() => setScope(id)}>{label}</button>
+        ))}
+      </div>
+      <div className={`ps-panel s-${scope}`} id="ps-panel" role="tabpanel" key={scope}>
+        <p className="ps-banner"><b>{banner[scope][0]}</b><span>{banner[scope][1]}</span></p>
+
+        {scope === 'match' && (
+          <>
+            {!batted && !bowled ? (
+              <p className="ps-empty">Hasn't batted or bowled yet in this replay. See <button className="link-btn" onClick={() => setScope('vs')}>vs {opp}</button> or <button className="link-btn" onClick={() => setScope('career')}>Career</button>.</p>
+            ) : (
+              <>
+                {bw.wickets * 20 > b.runs ? <>{bowlBlock}{batBlock}</> : <>{batBlock}{bowlBlock}</>}
+                <section className="ps-summary" aria-label="Summary">
+                  <header>
+                    <span className="eyebrow">Summary</span>
+                    <span className={`tag ${data.summary.source === 'ai' ? 'tag-ai' : 'tag-plain'}`}>{data.summary.source === 'ai' ? 'AI · verified' : 'From the stats'}</span>
+                  </header>
+                  <p>{data.summary.text}</p>
+                  {data.summary.receipts.length > 0 && (
+                    <details className="receipts">
+                      <summary>Receipts ({data.summary.receipts.length})</summary>
+                      <ul>{data.summary.receipts.map((r) => <li key={r.id}><span className="rid">{r.id}</span><span className="rlabel">{r.label}</span><span className="rvalue">{r.value}</span></li>)}</ul>
+                    </details>
+                  )}
+                </section>
+                {batted && p.wagonWheel.length > 0 && <><h4 className="ps-sub">Wagon wheel</h4><WagonWheel shots={p.wagonWheel} name={p.name} /></>}
+              </>
+            )}
+            {data.highlights.length > 0 && (
+              <>
+                <div className="ps-h-row"><h4 className="ps-sub" id="ps-hl-h">Highlights</h4><span className="panel-count">{data.highlights.length}</span></div>
+                <HighlightPlayer items={data.highlights} compact />
+                <OfficialVideo />
+              </>
+            )}
+          </>
+        )}
+        {scope === 'vs' && (
+          <>
+            <PlayerVsTotals name={name} />
+            <PlayerVsMatches name={name} />
+          </>
+        )}
+        {scope === 'career' && <PlayerCareer name={name} />}
+      </div>
+      {photo && <p className="ps-foot">Photo: <a href={photo.page} target="_blank" rel="noreferrer">{photo.author}</a>, {photo.license}.</p>}
+    </>
+  );
+}
+
 /** Player profile: opened from any player name in the app. */
 export function PlayerSheet({ store }: { store: LiveStore }) {
   const matchId = store.state.matchId;
@@ -36,7 +130,6 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [replay, setReplay] = useState<Highlight | null>(null);
-  type Scope = 'match' | 'vs' | 'career';
   const [scope, setScope] = useState<Scope>('match');
 
   useEffect(() => onOpenPlayer((n) => setName(n)), []);
@@ -109,12 +202,12 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                 <span className="ph-unit">Yet to bat or bowl</span>
               )}
             </div>
-            <dl className="ph-rows">
-              <div>
+            {(!real || b.innings > 0 || bw.innings > 0) && <dl className="ph-rows">
+              {(!real || b.innings > 0) && <div>
                 <dt>Batting</dt>
                 <dd>{b.innings ? (real && b.form[0] ? `${b.form[0].runs}${b.form[0].out ? '' : '*'} (${b.form[0].balls}) · ${b.fours}×4 ${b.sixes}×6` : `${b.runs} runs · avg ${dash(b.average)} · SR ${b.strikeRate}`) : 'Yet to bat'}</dd>
-              </div>
-              {(bw.innings > 0 || p.role === 'Bowler') && (
+              </div>}
+              {(bw.innings > 0 || (!real && p.role === 'Bowler')) && (
                 <div>
                   <dt>Bowling</dt>
                   <dd>{bw.innings ? `${bw.wickets}/${bw.runs} (${bw.overs} ov) · econ ${dash(bw.economy)}` : 'Yet to bowl'}</dd>
@@ -126,7 +219,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                   <dd>{b.form[0].dismissal}</dd>
                 </div>
               )}
-            </dl>
+            </dl>}
             {data!.highlights.length > 0 && (
               <button className="ph-cta" onClick={() => { setScope('match'); setHlOpen(true); requestAnimationFrame(() => document.getElementById('ps-hl-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}>
                 Watch {data!.highlights.length} highlight{data!.highlights.length > 1 ? 's' : ''}
@@ -145,7 +238,8 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
             <div className="skeleton skeleton-line short" />
           </div>
         )}
-        {data && p && b && bw && (
+        {data && p && b && bw && real && name && <RealBody data={data} name={name} scope={scope} setScope={setScope} />}
+        {data && p && b && bw && !real && (
           <>
             <p className="muted small">
               {real
@@ -158,35 +252,8 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
               )}
             </p>
 
-            {real && name && (
-              <div className="ps-scopes" role="tablist" aria-label="Which numbers">
-                {([
-                  ['match', 'This match', 'T20 WC 2022 · MCG'],
-                  ['vs', `vs ${p.team === 'India' ? 'Pakistan' : 'India'}`, 'All 18 meetings'],
-                  ['career', 'Career', 'All T20Is'],
-                ] as Array<[Scope, string, string]>).map(([id, label, sub]) => (
-                  <button key={id} role="tab" aria-selected={scope === id} aria-controls={`ps-panel-${id}`} className={`ps-scope s-${id} ${scope === id ? 'on' : ''}`} onClick={() => setScope(id)}>
-                    <strong>{label}</strong><small>{sub}</small>
-                  </button>
-                ))}
-              </div>
-            )}
-            {real && name && scope === 'vs' && (
-              <div className="ps-panel s-vs" id="ps-panel-vs" role="tabpanel">
-                <p className="ps-banner"><b>Against {p.team === 'India' ? 'Pakistan' : 'India'}</b> · every India v Pakistan T20I since 2007, computed from Cricsheet's ball-by-ball record</p>
-                <PlayerVs name={name} />
-                <PlayerVsMatches name={name} team={p.team} />
-              </div>
-            )}
-            {real && name && scope === 'career' && (
-              <div className="ps-panel s-career" id="ps-panel-career" role="tabpanel">
-                <p className="ps-banner"><b>Whole career</b> · all men's T20 internationals, against every opponent</p>
-                <PlayerCareer name={name} />
-              </div>
-            )}
             {(!real || scope === 'match') && (
             <div className={real ? 'ps-panel s-match' : ''} id="ps-panel-match" role={real ? 'tabpanel' : undefined}>
-            {real && <p className="ps-banner"><b>This match only</b> · India v Pakistan, MCG, 23 Oct 2022, as the replay has reached so far</p>}
 
             <section className="ps-summary" aria-label="AI summary">
               <header>
