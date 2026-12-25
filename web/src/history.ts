@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { Highlight } from './types';
 
 /** India v Pakistan T20I archive served by GET /api/history/ind-pak (generated from Cricsheet). */
 export interface HBat { name: string; runs: number; balls: number; fours: number; sixes: number; out: string | null }
@@ -20,7 +21,48 @@ export interface HPlayer {
   bat: { innings: number; runs: number; balls: number; fours: number; sixes: number; notOuts: number; highest: number; fifties: number };
   bowl: { innings: number; balls: number; runs: number; wickets: number; best: [number, number] };
 }
-export interface History { source: string; teams: string[]; matches: HMatch[]; players: HPlayer[] }
+/** A player's whole men's T20I career in Cricsheet's archive (all opponents). */
+export interface Career {
+  matches: number; from: string; to: string;
+  bat: { innings: number; runs: number; balls: number; notOuts: number; highest: number; highestNotOut: boolean; fifties: number; hundreds: number; fours: number; sixes: number; ducks: number };
+  bowl: { innings: number; balls: number; runs: number; wickets: number; best: [number, number]; threeFors: number };
+}
+export interface History { source: string; teams: string[]; matches: HMatch[]; players: HPlayer[]; careers: Record<string, Career>; careerNote: string; appearances: Record<string, string[]> }
+
+/** One past meeting, ball-level (GET /api/history/ind-pak/matches/:id). */
+export interface ArchiveCard {
+  team: string; runs: number; wickets: number; overs: string;
+  batting: HBat[];
+  bowling: Array<{ name: string; overs: string; balls: number; runs: number; wickets: number; dots: number }>;
+}
+export interface ArchiveMatch { id: string; date: string; event: string; venue: string; result: string; cards: ArchiveCard[]; highlights: Highlight[] }
+
+const matchCache = new Map<string, Promise<ArchiveMatch>>();
+export function loadArchiveMatch(id: string): Promise<ArchiveMatch> {
+  let p = matchCache.get(id);
+  if (!p) {
+    p = fetch(`/api/history/ind-pak/matches/${encodeURIComponent(id)}`).then((r) => {
+      if (!r.ok) throw new Error(`match ${r.status}`);
+      return r.json() as Promise<ArchiveMatch>;
+    });
+    p.catch(() => matchCache.delete(id));
+    matchCache.set(id, p);
+  }
+  return p;
+}
+export function useArchiveMatch(id: string | null): { data: ArchiveMatch | null; error: string | null } {
+  const [state, setState] = useState<{ id: string | null; data: ArchiveMatch | null; error: string | null }>({ id: null, data: null, error: null });
+  useEffect(() => {
+    if (!id) return;
+    let alive = true;
+    loadArchiveMatch(id).then((d) => alive && setState({ id, data: d, error: null }), () => alive && setState({ id, data: null, error: "Couldn't load that match" }));
+    return () => { alive = false; };
+  }, [id]);
+  return state.id === id ? { data: state.data, error: state.error } : { data: null, error: null };
+}
+
+/** The 2022 MCG game is also the live replay; the archive has it under its Cricsheet id. */
+export const LIVE_ARCHIVE_ID = '1298150';
 
 let cache: Promise<History> | null = null;
 export function loadHistory(): Promise<History> {

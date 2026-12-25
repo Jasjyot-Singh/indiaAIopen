@@ -238,7 +238,8 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
       window: data.window,
       player,
       summary: await players.summary(m.id, known.name, data),
-      highlights: data.highlights.filter((h) => h.player === known.name).slice(0, 12),
+      // Their own moments, plus the wickets they took as the bowler.
+      highlights: data.highlights.filter((h) => h.player === known.name || (h.type === 'wicket' && h.bowler === known.name)).slice(0, 40),
     });
   });
 

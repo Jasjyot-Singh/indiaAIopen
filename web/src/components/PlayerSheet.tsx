@@ -8,6 +8,7 @@ import { Replay, WagonWheel } from './Replay';
 import { PHOTOS } from '../photos';
 import { usePanel } from './Feed';
 import { PlayerVs } from './StatsViews';
+import { HighlightPlayer, PlayerCareer, PlayerVsMatches } from './Archive';
 
 interface Data {
   window: StatsWindow;
@@ -35,6 +36,8 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [replay, setReplay] = useState<Highlight | null>(null);
+  type Scope = 'match' | 'vs' | 'career';
+  const [scope, setScope] = useState<Scope>('match');
 
   useEffect(() => onOpenPlayer((n) => setName(n)), []);
 
@@ -48,6 +51,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
     setData(null);
     setError(null);
     setReplay(null);
+    setScope('match');
     api.player(matchId, name).then(
       (r) => alive && (setData(r), setReplay(r.highlights[0] ?? null)),
       (e: ApiError) => alive && setError(e.message),
@@ -124,7 +128,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
               )}
             </dl>
             {data!.highlights.length > 0 && (
-              <button className="ph-cta" onClick={() => { setHlOpen(true); requestAnimationFrame(() => document.getElementById('ps-hl-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}>
+              <button className="ph-cta" onClick={() => { setScope('match'); setHlOpen(true); requestAnimationFrame(() => document.getElementById('ps-hl-h')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}>
                 Watch {data!.highlights.length} highlight{data!.highlights.length > 1 ? 's' : ''}
               </button>
             )}
@@ -145,7 +149,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
           <>
             <p className="muted small">
               {real
-                ? 'This match so far, as the recorded game is replayed ball by ball. Every number is computed from the real deliveries.'
+                ? 'Real player; every number below is computed from real deliveries.'
                 : `Across the last ${data.window.games} games of the demo loop (games ${data.window.fromCycle}–${data.window.toCycle}). Fictional player; every number is computed from stored deliveries.`}
               {photo && (
                 <>
@@ -154,7 +158,35 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
               )}
             </p>
 
-            {real && name && <PlayerVs name={name} />}
+            {real && name && (
+              <div className="ps-scopes" role="tablist" aria-label="Which numbers">
+                {([
+                  ['match', 'This match', 'T20 WC 2022 · MCG'],
+                  ['vs', `vs ${p.team === 'India' ? 'Pakistan' : 'India'}`, 'All 18 meetings'],
+                  ['career', 'Career', 'All T20Is'],
+                ] as Array<[Scope, string, string]>).map(([id, label, sub]) => (
+                  <button key={id} role="tab" aria-selected={scope === id} aria-controls={`ps-panel-${id}`} className={`ps-scope s-${id} ${scope === id ? 'on' : ''}`} onClick={() => setScope(id)}>
+                    <strong>{label}</strong><small>{sub}</small>
+                  </button>
+                ))}
+              </div>
+            )}
+            {real && name && scope === 'vs' && (
+              <div className="ps-panel s-vs" id="ps-panel-vs" role="tabpanel">
+                <p className="ps-banner"><b>Against {p.team === 'India' ? 'Pakistan' : 'India'}</b> · every India v Pakistan T20I since 2007, computed from Cricsheet's ball-by-ball record</p>
+                <PlayerVs name={name} />
+                <PlayerVsMatches name={name} team={p.team} />
+              </div>
+            )}
+            {real && name && scope === 'career' && (
+              <div className="ps-panel s-career" id="ps-panel-career" role="tabpanel">
+                <p className="ps-banner"><b>Whole career</b> · all men's T20 internationals, against every opponent</p>
+                <PlayerCareer name={name} />
+              </div>
+            )}
+            {(!real || scope === 'match') && (
+            <div className={real ? 'ps-panel s-match' : ''} id="ps-panel-match" role={real ? 'tabpanel' : undefined}>
+            {real && <p className="ps-banner"><b>This match only</b> · India v Pakistan, MCG, 23 Oct 2022, as the replay has reached so far</p>}
 
             <section className="ps-summary" aria-label="AI summary">
               <header>
@@ -177,6 +209,14 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
             <h3 className="ps-h">Batting</h3>
             {b.innings ? (
               <>
+                {real ? (
+                  <div className="tiles four">
+                    <Tile label="Runs" value={`${b.runs}${b.form[0]?.out ? '' : '*'}`} sub={b.form[0] ? `${b.form[0].balls} balls` : undefined} />
+                    <Tile label="Strike rate" value={b.strikeRate} />
+                    <Tile label="4s / 6s" value={`${b.fours} / ${b.sixes}`} />
+                    <Tile label="How out" value={b.form[0]?.out ? 'Out' : 'Not out'} sub={b.form[0]?.dismissal ?? undefined} />
+                  </div>
+                ) : (
                 <div className="tiles">
                   <Tile label="Runs" value={b.runs} sub={`${b.innings} inns`} />
                   <Tile label="Strike rate" value={b.strikeRate} />
@@ -187,6 +227,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                   <Tile label="30s / 50s" value={`${b.thirties} / ${b.fifties}`} sub={b.hundreds ? `${b.hundreds} hundreds` : undefined} />
                   <Tile label="Ducks" value={b.ducks} />
                 </div>
+                )}
                 {b.form.length > 1 && <div className="ps-row">
                   <span className="eyebrow">Recent form</span>
                   <ol className="form" aria-label="Last five innings, newest first">
@@ -216,6 +257,14 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
             {bw.innings > 0 && (
               <>
                 <h3 className="ps-h">Bowling</h3>
+                {real ? (
+                  <div className="tiles four">
+                    <Tile label="Figures" value={`${bw.wickets}/${bw.runs}`} sub={`${bw.overs} overs`} />
+                    <Tile label="Economy" value={dash(bw.economy)} />
+                    <Tile label="Dot balls" value={bw.dots} sub={`${dash(bw.dotPct)}%`} />
+                    <Tile label="4s / 6s conceded" value={`${bw.foursConceded} / ${bw.sixesConceded}`} />
+                  </div>
+                ) : (
                 <div className="tiles">
                   <Tile label="Wickets" value={bw.wickets} sub={`${bw.innings} inns`} />
                   <Tile label="Economy" value={dash(bw.economy)} />
@@ -226,6 +275,7 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                   <Tile label="4s / 6s conceded" value={`${bw.foursConceded} / ${bw.sixesConceded}`} />
                   <Tile label="3-wkt hauls" value={bw.threeFors} />
                 </div>
+                )}
               </>
             )}
 
@@ -238,8 +288,8 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" className={hlOpen ? 'up' : ''}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
                   </button>
                 </div>
-                {hlOpen && <div id="ps-hl">
-                {real && <OfficialVideo />}
+                {hlOpen && real && <div id="ps-hl"><OfficialVideo /><HighlightPlayer items={data.highlights} compact /></div>}
+                {hlOpen && !real && <div id="ps-hl">
                 {replay && <Replay key={replay.id} h={replay} className="ps-replay" bowlerTeam={match ? (replay.battingTeam === match.teamA ? match.teamB : match.teamA) : ''} />}
                 <ul className="mini-hl">
                   {data.highlights.map((h) => (
@@ -254,6 +304,8 @@ export function PlayerSheet({ store }: { store: LiveStore }) {
                 </ul>
                 </div>}
               </>
+            )}
+            </div>
             )}
           </>
         )}

@@ -44,8 +44,19 @@ A LinkedIn-style feed, newest first. Each post has an author (team flag, team na
 | # | Stat | Placement |
 |---|---|---|
 | D1 | This match: headline number, batting/bowling line, dismissal | profile header card |
-| D2 | **vs opponent in T20Is (all 18 meetings)**: matches, runs, highest, strike rate, 50s, 4s/6s; wickets, best, economy | new section under the header |
-| D3 | Tiles, form, wagon wheel, highlights | existing sections |
+| D2 | **Three labelled scopes**, so numbers are never mixed up: *This match* (red), *vs opponent* (teal), *Career* (violet). A sticky switch at the top, a coloured rule down the panel and a banner saying exactly what the numbers cover | profile body |
+| D3 | This match: one-innings tiles (runs/balls, SR, 4s/6s, how out; figures, economy, dots, boundaries conceded), wagon wheel, AI summary, highlights best-first in the animated field | *This match* scope |
+| D4 | **vs opponent (all 18 meetings)**: totals, then a match picker of the meetings they played (opens on their best), their line in that match and their moments in the animated field | *vs* scope |
+| D5 | **Career, all T20Is (all opponents)**: matches and span; runs, average, SR, highest, 50s/100s, 4s/6s, ducks; wickets, economy, average, best, three-fors. Marked as Cricsheet's archive (may sit slightly below official totals) | *Career* scope |
+
+## E. Highlights (Stats → Highlights)
+
+| # | Item | Placement |
+|---|---|---|
+| E1 | Match picker: the live replay plus all 18 meetings (date, both scores, competition, winner) | top card, scrolls sideways |
+| E2 | Best moments first (winning hit, fifties, wickets, late sixes weigh most), or ball by ball; filters with counts | highlight player |
+| E3 | The chosen moment plays in the animated field, with its title, over, score and dismissal | highlight player stage |
+| E4 | Full scorecards of the chosen past match | fold under the player |
 
 ## Commentary (Live tab)
 
