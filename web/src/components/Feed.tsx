@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import type { Ball, InningsSummary } from '../types';
-import { ballChip, fallbackLine, overBall } from '../ui';
+import { ballChip, fallbackLine, overBall, short } from '../ui';
 
 const SHOWN = 60;
 const COLLAPSED = 5;
@@ -23,20 +23,33 @@ export function SummaryCard({ s }: { s: InningsSummary }) {
   );
 }
 
+/** "1 run", "SIX", "OUT": the outcome in the broadcast style ("Bowler to Batter, SIX, ..."). */
+function outcome(b: Ball): string {
+  if (b.wicket) return 'OUT';
+  if (b.runsBat === 6) return 'SIX';
+  if (b.runsBat === 4) return 'FOUR';
+  if (b.extrasType === 'wide') return b.extrasRuns > 1 ? `${b.extrasRuns} wides` : 'wide';
+  if (b.extrasType === 'noball') return `no ball${b.runsBat ? `, ${b.runsBat} run${b.runsBat > 1 ? 's' : ''}` : ''}`;
+  if (b.extrasType === 'legbye' || b.extrasType === 'bye') return `${b.extrasRuns} ${b.extrasType === 'bye' ? 'bye' : 'leg bye'}${b.extrasRuns > 1 ? 's' : ''}`;
+  return b.runsBat ? `${b.runsBat} run${b.runsBat > 1 ? 's' : ''}` : 'no run';
+}
+
 const BallRow = memo(function BallRow({ b }: { b: Ball }) {
   const c = ballChip(b);
   const pending = !b.commentary;
+  const big = c.kind === 'four' || c.kind === 'six' || c.kind === 'wicket';
   return (
     <li className={`ball-row kind-${c.kind}`}>
       <div className="ball-left">
         <span className="ob">{overBall(b)}</span>
-        <span className={`chip chip-${c.kind}`} aria-hidden="true">{c.label}</span>
+        <span className={`chip chip-${c.kind} ${big ? 'big' : ''}`} aria-hidden="true">{c.label}</span>
       </div>
       <div className="ball-text">
-        <p className={pending ? 'pending' : ''}>
+        <p className="ball-head">
           <span className="sr-only">{c.spoken}. </span>
-          {b.commentary ?? fallbackLine(b)}
+          {b.bowler} to {b.batter}, <strong className={`oc oc-${c.kind}`}>{outcome(b)}</strong>
         </p>
+        <p className={pending ? 'pending' : ''}>{b.commentary ?? fallbackLine(b)}</p>
         <span className="meta">
           {b.score.battingTeam.split(' ')[0]} {b.score.runs}/{b.score.wickets}
           {b.commentarySource === 'ai' && <span className="tag tag-ai-mini" title="AI commentary (grounded in this ball's data)">AI</span>}
@@ -45,6 +58,26 @@ const BallRow = memo(function BallRow({ b }: { b: Ball }) {
     </li>
   );
 });
+
+/** End-of-over card: every ball of the over as a chip, the runs it cost and the score. */
+function OverCard({ balls, last }: { balls: Ball[]; last: Ball }) {
+  const over = balls.filter((x) => x.cycle === last.cycle && x.innings === last.innings && x.over === last.over && x.seq <= last.seq);
+  const runs = over.reduce((n, x) => n + x.runs, 0);
+  const wkts = over.filter((x) => x.wicket).length;
+  return (
+    <li className="over-card">
+      <div className="oc-top">
+        <span className="oc-title">End of over {last.over}</span>
+        <span className="oc-runs">{runs} run{runs === 1 ? '' : 's'}{wkts ? ` · ${wkts} wkt${wkts > 1 ? 's' : ''}` : ''}</span>
+        <span className="oc-score">{short(last.score.battingTeam)} {last.score.runs}/{last.score.wickets}</span>
+      </div>
+      <ol className="chips" aria-label={`Over ${last.over}: ${over.map((x) => ballChip(x).spoken).join(', ')}`}>
+        {over.map((x) => { const c = ballChip(x); return <li key={x.seq} className={`chip chip-${c.kind}`} aria-hidden="true">{c.label}</li>; })}
+      </ol>
+      <span className="oc-bowler">{last.bowler}</span>
+    </li>
+  );
+}
 
 export function Feed({ store }: { store: LiveStore }) {
   const recorded = useLive(store, (s) => s.match?.source?.kind === 'recorded');
@@ -71,6 +104,7 @@ export function Feed({ store }: { store: LiveStore }) {
       if (b.score.result) items.push(<li key={`r-${b.seq}`} className="feed-divider result">{b.score.result}</li>);
       else items.push(<li key={`e-${b.seq}`} className="feed-divider">End of innings: {b.score.battingTeam} {b.score.runs}/{b.score.wickets}</li>);
     }
+    if (b.events.includes('over_complete')) items.push(<OverCard key={`o-${b.seq}`} balls={balls} last={b} />);
     items.push(<BallRow key={b.seq} b={b} />);
     if (b.events.includes('match_start')) items.push(<li key={`m-${b.seq}`} className="feed-divider">{recorded ? `Replay ${b.cycle}: first ball` : `Game ${b.cycle} started`}</li>);
   }

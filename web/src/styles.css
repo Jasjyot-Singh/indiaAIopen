@@ -541,3 +541,114 @@ tbody th .link-btn { color: var(--primary-2); font-weight: 700; }
   mask-image: linear-gradient(to right, transparent 0, #000 22%, #000 78%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 14%, #000 100%);
   mask-composite: intersect;
 }
+
+/* =====================================================================
+   Premium pass: sky top that melts into white, liquid-glass controls,
+   layered shadows, photo-led hero, broadcast-style commentary.
+   ===================================================================== */
+:root {
+  --shadow: 0 1px 1px rgba(8, 47, 73, .03), 0 4px 10px -4px rgba(8, 47, 73, .08), 0 16px 32px -14px rgba(8, 47, 73, .20);
+  --shadow-lg: 0 2px 4px rgba(8, 47, 73, .04), 0 12px 24px -8px rgba(8, 47, 73, .14), 0 32px 64px -24px rgba(8, 47, 73, .32);
+  --glass: rgba(255, 255, 255, .62);
+  --glass-strong: rgba(255, 255, 255, .78);
+  --glass-edge: rgba(255, 255, 255, .85);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(8, 47, 73, .04);
+  --radius: 22px;
+}
+
+/* Sky that fades slowly into white (the header sits on the same colour, so there is no hard edge). */
+body {
+  background:
+    radial-gradient(900px 360px at 85% -60px, rgba(103, 232, 249, .55), transparent 70%),
+    linear-gradient(180deg, #0ea5e9 0px, #38bdf8 120px, #7dd3fc 260px, #c4ecfb 420px, #eaf7fd 620px, #f7fbfd 860px, #ffffff 1100px) no-repeat,
+    #fff;
+  background-attachment: scroll;
+}
+.app-header {
+  background: linear-gradient(180deg, rgba(14, 165, 233, .96), rgba(14, 165, 233, .72));
+  backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .25), 0 10px 30px -18px rgba(3, 105, 161, .55);
+}
+.app-header .btn.icon, .status { background: rgba(255, 255, 255, .22); border-color: rgba(255, 255, 255, .5); box-shadow: var(--glass-hi); }
+
+/* Cards: soft layered shadow, crisp white rim, inner highlight. */
+.card, .panel, .feed, .hl-card, .rank-card, .seg-btn, .ph-card, .summary-card, .fow-chips li {
+  box-shadow: var(--glass-hi), var(--shadow);
+}
+.card, .panel { border: 1px solid rgba(255, 255, 255, .9); outline: 1px solid rgba(8, 47, 73, .05); outline-offset: -1px; }
+.panel { padding: .45rem .95rem .75rem; }
+
+/* Liquid-glass controls */
+.glass, .seg, .inn-seg .seg-btn, .filter-chips .fchip, .layout-mobile .tabs-m .tablist, .layout-desktop .tablist {
+  background: var(--glass); backdrop-filter: blur(16px) saturate(1.6); -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  border: 1px solid var(--glass-edge);
+}
+.seg { box-shadow: var(--glass-hi), 0 6px 18px -10px rgba(8, 47, 73, .25); }
+.seg button[aria-pressed='true'] { box-shadow: 0 1px 0 #fff inset, 0 6px 14px -6px rgba(3, 105, 161, .35); }
+.filter-chips .fchip { box-shadow: var(--glass-hi), 0 4px 12px -8px rgba(8, 47, 73, .3); }
+.filter-chips .fchip.on { background: linear-gradient(180deg, #0f2a40, #0b1b2b); border-color: #0b1b2b; color: #fff; box-shadow: 0 8px 18px -8px rgba(11, 27, 43, .55); }
+.layout-mobile .tabs-m .tablist { background: rgba(255, 255, 255, .72); box-shadow: var(--glass-hi), 0 18px 40px -12px rgba(8, 47, 73, .35); }
+.layout-mobile .tabs-m .tablist button[aria-selected='true'] { background: linear-gradient(180deg, #e0f6fd, #c9eefb); box-shadow: inset 0 1px 0 #fff, 0 4px 12px -6px rgba(3, 105, 161, .4); }
+
+/* Hero: bigger photo, glass score card floating over it */
+.sb-hero { height: 268px; border-radius: 28px; box-shadow: 0 24px 48px -24px rgba(8, 47, 73, .55); }
+.hero-photo::after { background: linear-gradient(180deg, rgba(8, 47, 73, .18) 0%, rgba(8, 47, 73, 0) 30%, rgba(8, 47, 73, 0) 55%, rgba(8, 47, 73, .55) 100%); }
+.sb-card { margin: -72px .55rem 0; background: var(--glass-strong); backdrop-filter: blur(22px) saturate(1.7); -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  border: 1px solid var(--glass-edge); box-shadow: var(--glass-hi), var(--shadow-lg); border-radius: 26px; }
+.sb-game, .sb-replay-tag { box-shadow: var(--glass-hi), 0 6px 16px -8px rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .55); }
+.sb-game { background: rgba(255, 255, 255, .7); backdrop-filter: blur(12px); }
+.sb-replay-tag { background: rgba(3, 105, 161, .55); backdrop-filter: blur(12px); }
+.sb-rates > div { background: rgba(224, 246, 253, .8); box-shadow: inset 0 1px 0 #fff, 0 4px 10px -6px rgba(3, 105, 161, .35); }
+.this-over { background: rgba(242, 248, 251, .85); box-shadow: inset 0 1px 2px rgba(8, 47, 73, .06); }
+.chip { box-shadow: 0 2px 6px -2px rgba(8, 47, 73, .25), inset 0 1px 0 rgba(255, 255, 255, .6); }
+
+/* Head photos next to names */
+.player .name, .sc-name { display: inline-flex; align-items: center; gap: .5rem; text-align: left; }
+.player .name .pavatar, .sc-name .pavatar { box-shadow: 0 3px 8px -3px rgba(8, 47, 73, .45); }
+.pavatar.photo { border-width: 2px; }
+.sb-batters { gap: .45rem; }
+.sc-table th[scope='row'] .dismissal { margin-left: calc(30px + .5rem); }
+.sc-table thead th { background: linear-gradient(180deg, #f3f8fb, #eaf3f8); }
+
+/* Commentary: broadcast style */
+.feed { border: 0; box-shadow: none; background: transparent; gap: 0; }
+.ball-row { grid-template-columns: 54px 1fr; padding: .85rem .2rem; border-bottom: 1px solid #e9f1f6; background: transparent; }
+.ball-row.kind-wicket, .ball-row.kind-six, .ball-row.kind-four { background: transparent; }
+.ball-left { gap: .35rem; }
+.ball-row .ob { font-size: .9rem; font-weight: 800; color: #0b1b2b; letter-spacing: -.01em; }
+.ball-row .chip { min-width: 22px; height: 22px; font-size: .66rem; opacity: .55; box-shadow: none; }
+.ball-row .chip.big { min-width: 28px; height: 28px; font-size: .78rem; opacity: 1; box-shadow: 0 6px 14px -6px currentColor; }
+.ball-row .chip-six.big { box-shadow: 0 6px 16px -6px rgba(124, 58, 237, .8); }
+.ball-row .chip-four.big { box-shadow: 0 6px 16px -6px rgba(245, 158, 11, .8); }
+.ball-row .chip-wicket.big { box-shadow: 0 6px 16px -6px rgba(225, 29, 72, .8); }
+.ball-head { margin: 0 0 .15rem !important; font-size: .92rem; color: #0b1b2b !important; font-weight: 500; }
+.oc { font-weight: 800; }
+.oc-six { color: var(--six); } .oc-four { color: #b45309; } .oc-wicket { color: var(--wicket); }
+.ball-text p:not(.ball-head) { font-size: .88rem; color: #3d556b; line-height: 1.5; }
+.over-card { list-style: none; margin: .55rem 0; padding: .75rem .85rem; border-radius: 18px; background: linear-gradient(135deg, #0ea5e9, #0369a1); color: #fff; box-shadow: 0 14px 28px -14px rgba(3, 105, 161, .7), inset 0 1px 0 rgba(255, 255, 255, .35); display: grid; gap: .5rem; }
+.over-card .oc-top { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.over-card .oc-title { font-weight: 800; font-size: .92rem; }
+.over-card .oc-runs { font-size: .78rem; font-weight: 700; background: rgba(255, 255, 255, .2); padding: .1rem .5rem; border-radius: 999px; }
+.over-card .oc-score { margin-left: auto; font-weight: 900; }
+.over-card .chip { background: rgba(255, 255, 255, .92); border-color: transparent; }
+.over-card .chip-dot { color: #64748b; }
+.over-card .chip-four { background: var(--four); } .over-card .chip-six { background: var(--six); } .over-card .chip-wicket { background: var(--wicket); }
+.over-card .oc-bowler { font-size: .74rem; opacity: .85; }
+.feed-divider { border-radius: 12px; margin: .4rem 0; box-shadow: inset 0 1px 0 #fff; }
+
+/* Highlights, players, profile: deeper, softer depth */
+.hl-card { border: 1px solid rgba(255, 255, 255, .9); border-radius: 22px; }
+.replay .field { filter: drop-shadow(0 10px 18px rgba(8, 47, 73, .25)); }
+.rank-row .pavatar, .squad-row .pavatar { box-shadow: 0 4px 10px -4px rgba(8, 47, 73, .45); }
+.ph-card { border: 1px solid rgba(255, 255, 255, .95); }
+.video-link { box-shadow: var(--glass-hi), 0 10px 22px -14px rgba(3, 105, 161, .6); }
+.panel-more { background: rgba(242, 248, 251, .9); border-style: solid; border-color: #d7ecf5; box-shadow: inset 0 1px 0 #fff; }
+.sb-card { background: rgba(255, 255, 255, .86); }
+.hero-photo::after { background: linear-gradient(180deg, rgba(8, 47, 73, .18) 0%, rgba(8, 47, 73, 0) 30%, rgba(8, 47, 73, 0) 60%, rgba(8, 47, 73, .32) 100%); }
+.sb-hero { box-shadow: 0 18px 36px -26px rgba(8, 47, 73, .5); }
+@media (min-width: 900px) {
+  body { background:
+    radial-gradient(900px 300px at 85% -60px, rgba(103, 232, 249, .5), transparent 70%),
+    linear-gradient(180deg, #0ea5e9 0px, #38bdf8 70px, #93dcfb 200px, #d6f1fc 360px, #f3fafd 520px, #ffffff 700px) no-repeat, #fff; }
+}
+.app-header { background: linear-gradient(180deg, rgba(14, 165, 233, .99), rgba(24, 172, 238, .96)); backdrop-filter: blur(28px) saturate(1.6); -webkit-backdrop-filter: blur(28px) saturate(1.6); }
