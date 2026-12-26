@@ -15,6 +15,15 @@ const DEFAULT_RECENT = 2000; // balls kept in memory per match for instant repla
 const PRESENCE_SYNC_EVERY = 3; // sync presence with the store every 3rd tick (15 s): fewer Redis commands
 const POLL_MS = 1000;
 const QUIET_MS = 4500; // a ball comes at least every 3 s; this much silence means the stream is broken
+const DEFAULT_MAX_CONNECTIONS = 9500; // per instance; past this a fan is told to retry (and Fly routes them elsewhere)
+
+/** Serialised once per ball: a reconnect storm replays the same frames to thousands of fans. */
+const frames = new WeakMap<BallMessage, string>();
+const frameOf = (b: BallMessage) => {
+  let f = frames.get(b);
+  if (f === undefined) frames.set(b, (f = JSON.stringify(b)));
+  return f;
+};
 
 interface Client {
   ws: WebSocket;
@@ -71,6 +80,9 @@ export class Hub {
   private presenceCount = new Map<string, number>();
   /** Balls delivered by the Postgres backstop poller (diagnostics). */
   polledBalls = 0;
+  /** Upgrades refused because this instance was at its connection cap (diagnostics). */
+  refused = 0;
+  maxConnections = DEFAULT_MAX_CONNECTIONS;
   private knownMatches = new Set<string>();
 
   constructor(
@@ -160,6 +172,12 @@ export class Hub {
       since = Number(sinceRaw);
     }
     if (!matchId) return reject(socket, 400, 'matchId is required');
+    // Admission control: past the cap, refuse cheaply before the upgrade. The app reconnects with
+    // jittered backoff, and behind Fly's proxy the retry lands on a machine with room.
+    if (this.connectionCount >= this.maxConnections) {
+      this.refused++;
+      return reject(socket, 503, 'Service Unavailable', 2 + Math.floor(Math.random() * 4));
+    }
     try {
       if (!(await this.matchExists(matchId))) return reject(socket, 404, 'Unknown match');
     } catch {
@@ -203,6 +221,7 @@ export class Hub {
         return;
       }
       room.lastSeq = seq;
+      frames.set(ball, raw); // the published string IS the frame: no re-serialisation on replay
       this.remember(room, ball);
     } else if (raw.startsWith('{"type":"commentary"')) {
       const m = JSON.parse(raw) as { seq: number; text: string; source: string };
@@ -211,6 +230,7 @@ export class Hub {
       if (b && b.seq === m.seq) {
         b.commentary = m.text;
         b.commentarySource = m.source;
+        frames.delete(b); // re-serialise with the commentary next time it is replayed
       }
     }
     for (const c of room.clients) {
@@ -291,7 +311,11 @@ export class Hub {
           type: 'hello', matchId, instanceId: this.instanceId, lastSeq: memLast.seq, replayFrom: since, score: memLast.score, serverTime: Date.now(),
         }));
         if (since !== null) {
-          for (let i = Math.max(0, since + 1 - mem[0].seq); i < mem.length; i++) this.send(client, JSON.stringify(mem[i]));
+          // Batch the replay into as few TCP writes as possible (cork until the end of this tick).
+          const sock = (ws as unknown as { _socket?: { cork(): void; uncork(): void } })._socket;
+          sock?.cork();
+          process.nextTick(() => sock?.uncork());
+          for (let i = Math.max(0, since + 1 - mem[0].seq); i < mem.length; i++) this.send(client, frameOf(mem[i]));
           this.send(client, JSON.stringify({ type: 'replay_complete', matchId, lastSeq: Math.max(since, memLast.seq), source: 'memory' }));
         }
         const lastSent = since === null ? Number.MAX_SAFE_INTEGER : Math.max(since, memLast.seq);
@@ -372,7 +396,8 @@ export class Hub {
     clearInterval(this.presence);
     clearInterval(this.poller);
     for (const room of this.rooms.values()) {
-      for (const c of room.clients) c.ws.terminate();
+      // 1012 "service restart": the app reconnects (with jitter, and ?since= so nothing is missed).
+      for (const c of room.clients) c.ws.close(1012, 'restarting');
       await (await room.unsubscribe)();
     }
     this.rooms.clear();
@@ -380,7 +405,8 @@ export class Hub {
   }
 }
 
-function reject(socket: Duplex, status: number, message: string) {
-  socket.write(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(message)}\r\n\r\n${message}`);
+function reject(socket: Duplex, status: number, message: string, retryAfterS?: number) {
+  const retry = retryAfterS ? `Retry-After: ${retryAfterS}\r\n` : '';
+  socket.write(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\n${retry}Content-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(message)}\r\n\r\n${message}`);
   socket.destroy();
 }

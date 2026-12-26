@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { Deps } from '../app.js';
 import { HttpError, notFound, parse } from '../http/errors.js';
@@ -80,49 +80,66 @@ function matchSummary(m: MatchRow) {
   return { id: m.id, title: m.title, teamA: m.team_a, teamB: m.team_b, status: m.status, oversPerInnings: m.overs_per_innings, lastSeq: m.last_seq, source: { kind: src.kind, ...src.info } };
 }
 
-export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator, push, askCache, players }: Deps) {
+export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator, push, askCache, players, cache, versions, overload }: Deps) {
   const r = Router();
 
+  // The match row is read by almost every route: cached per match version (see infra/snapshot.ts),
+  // so a reload storm reads it once per ball instead of once per request. Unknown ids are cached
+  // as null too, so a flood of bad ids can't reach Postgres either.
   const loadMatch = async (req: Request) => {
-    const m = await getMatch(db, String(req.params.id));
+    const id = String(req.params.id);
+    const m = (await cache.get(`row:${id}`, versions.get(id), () => getMatch(db, id), 2000)).value;
     if (!m) throw notFound('Match not found');
     return m;
   };
+  /** Serve `build()` as a shared snapshot for this match's current version. */
+  const snapshot = async (req: Request, res: Response, key: string, build: () => Promise<unknown>, ttlMs?: number) => {
+    const id = String(req.params.id);
+    cache.send(req, res, await cache.get(`${key}:${id}`, versions.get(id), build, ttlMs));
+  };
+  const leaderboardOf = async (id: string) => (await cache.get(`lb:${id}`, versions.get(id), () => predictions.leaderboard(id))).value;
 
-  r.get('/', async (_req, res) => {
-    const matches = await listMatches(db);
-    const out = await Promise.all(
-      matches.map(async (m) => ({ ...matchSummary(m), score: (await getLatestBall(db, m.id))?.score ?? null })),
-    );
-    res.json({ matches: out });
+  r.get('/', async (req, res) => {
+    const snap = await cache.get('matches', versions.global, async () => {
+      const matches = await listMatches(db);
+      const out = await Promise.all(
+        matches.map(async (m) => ({ ...matchSummary(m), score: (await getLatestBall(db, m.id))?.score ?? null })),
+      );
+      return { matches: out };
+    });
+    cache.send(req, res, snap);
   });
 
   r.get('/:id', async (req, res) => {
     const m = await loadMatch(req);
-    const latest = await getLatestBall(db, m.id);
-    const cycle = latest?.cycle ?? m.cycle;
-    const [inn1, inn2] = await Promise.all([getInningsBalls(db, m.id, cycle, 1), getInningsBalls(db, m.id, cycle, 2)]);
-    res.json({
-      match: matchSummary(m),
-      score: latest?.score ?? null,
-      scorecard: {
-        cycle,
-        innings: [inn1, inn2].filter((b) => b.length).map((balls) => ({ battingTeam: balls[0].battingTeam, ...computeScore(balls.map(toBallLike)) })),
-      },
-      predictionWindow: predictionWindow(m),
-      summaries: await listSummaries(db, m.id, { cycle }),
+    await snapshot(req, res, 'detail', async () => {
+      const latest = await getLatestBall(db, m.id);
+      const cycle = latest?.cycle ?? m.cycle;
+      const [inn1, inn2] = await Promise.all([getInningsBalls(db, m.id, cycle, 1), getInningsBalls(db, m.id, cycle, 2)]);
+      return {
+        match: matchSummary(m),
+        score: latest?.score ?? null,
+        scorecard: {
+          cycle,
+          innings: [inn1, inn2].filter((b) => b.length).map((balls) => ({ battingTeam: balls[0].battingTeam, ...computeScore(balls.map(toBallLike)) })),
+        },
+        predictionWindow: predictionWindow(m),
+        summaries: await listSummaries(db, m.id, { cycle }),
+      };
     });
   });
 
   r.get('/:id/balls', async (req, res) => {
     const m = await loadMatch(req);
     const q = parse(ballsQuery, req.query);
-    const balls = await getBallsSince(db, m.id, q.since, q.limit);
-    res.json({ balls, lastSeq: m.last_seq, hasMore: balls.length === q.limit && balls[balls.length - 1].seq < m.last_seq });
+    await snapshot(req, res, `balls:${q.since}:${q.limit}`, async () => {
+      const balls = await getBallsSince(db, m.id, q.since, q.limit);
+      return { balls, lastSeq: m.last_seq, hasMore: balls.length === q.limit && balls[balls.length - 1].seq < m.last_seq };
+    });
   });
 
   // ---- predictions
-  r.post('/:id/predictions', auth.requireAuth, async (req, res) => {
+  r.post('/:id/predictions', overload.guard('deferrable'), auth.requireAuth, async (req, res) => {
     const m = await loadMatch(req);
     const body = parse(predictionBody, req.body);
     const prediction = await predictions.place(req.user!.id, m.id, body);
@@ -136,19 +153,20 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
 
   r.get('/:id/leaderboard', auth.optionalAuth, async (req, res) => {
     const m = await loadMatch(req);
-    const leaderboard = await predictions.leaderboard(m.id);
-    const me = req.user ? await predictions.rankOf(m.id, req.user.id) : null;
-    res.json({ leaderboard, me });
+    // Everyone sees the same board: one shared snapshot. Only a signed-in fan's own rank is per user.
+    if (!req.user) return snapshot(req, res, 'lb-anon', async () => ({ leaderboard: await leaderboardOf(m.id), me: null }));
+    const me = await predictions.rankOf(m.id, req.user.id);
+    res.json({ leaderboard: await leaderboardOf(m.id), me });
   });
 
   // ---- chat
   r.get('/:id/chat', async (req, res) => {
     const m = await loadMatch(req);
     const q = parse(chatQuery, req.query);
-    res.json({ messages: await chat.history(m.id, q.limit, q.before) });
+    await snapshot(req, res, `chat:${q.limit}:${q.before ?? ''}`, async () => ({ messages: await chat.history(m.id, q.limit, q.before) }));
   });
 
-  r.post('/:id/chat', auth.requireAuth, async (req, res) => {
+  r.post('/:id/chat', overload.guard('deferrable'), auth.requireAuth, async (req, res) => {
     const m = await loadMatch(req);
     const body = parse(chatBody, req.body);
     try {
@@ -161,7 +179,7 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
   });
 
   // ---- AI: Ask the match (with receipts)
-  r.post('/:id/ask', auth.optionalAuth, async (req, res) => {
+  r.post('/:id/ask', overload.guard('sheddable'), auth.optionalAuth, async (req, res) => {
     const m = await loadMatch(req);
     const { question } = parse(askBody, req.body);
     const who = req.user ? `u:${req.user.id}` : `ip:${req.ip}`;
@@ -185,46 +203,52 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
   r.get('/:id/catchup', async (req, res) => {
     const m = await loadMatch(req);
     const { since } = parse(catchupQuery, req.query);
-    const truncated = m.last_seq - since > CATCHUP_MAX_BALLS;
-    const from = truncated ? m.last_seq - CATCHUP_MAX_BALLS : since;
-    const [balls, beforeRows] = await Promise.all([
-      since >= m.last_seq ? Promise.resolve([]) : getBallsSince(db, m.id, from, CATCHUP_MAX_BALLS),
-      since > 0 ? getBallsSince(db, m.id, since - 1, 1) : Promise.resolve([]),
-    ]);
-    const before = beforeRows[0]?.seq === since ? beforeRows[0] : null;
-    const draft = buildCatchup(since, balls, truncated, before);
-    // An AI headline is a nice-to-have: cap it globally so a return-to-app storm can't eat the LLM budget.
-    const aiOk = draft.ballsMissed >= 12 && (await store.hitRateLimit('rl:catchup-ai', 6, 60_000)).allowed;
-    const catchup = await withAiHeadline(draft, aiOk ? llm : offline);
-    const ended = [...new Set(balls.filter((b) => b.events.includes('innings_end')).map((b) => `${b.cycle}:${b.innings}`))].slice(-4);
-    const summaries: InningsSummary[] = [];
-    for (const k of ended) {
-      const [cycle, innings] = k.split(':').map(Number);
-      const { rows } = await db.query<{ summary: InningsSummary }>('SELECT summary FROM innings_summaries WHERE match_id = $1 AND cycle = $2 AND innings = $3', [m.id, cycle, innings]);
-      if (rows[0]) summaries.push(rows[0].summary);
-    }
-    res.json({ ...catchup, summaries });
+    // Fans who left at the same ball get the same card: built once per (since, match version).
+    await snapshot(req, res, `catchup:${since}`, async () => {
+      const truncated = m.last_seq - since > CATCHUP_MAX_BALLS;
+      const from = truncated ? m.last_seq - CATCHUP_MAX_BALLS : since;
+      const [balls, beforeRows] = await Promise.all([
+        since >= m.last_seq ? Promise.resolve([]) : getBallsSince(db, m.id, from, CATCHUP_MAX_BALLS),
+        since > 0 ? getBallsSince(db, m.id, since - 1, 1) : Promise.resolve([]),
+      ]);
+      const before = beforeRows[0]?.seq === since ? beforeRows[0] : null;
+      const draft = buildCatchup(since, balls, truncated, before);
+      // An AI headline is a nice-to-have: cap it globally so a return-to-app storm can't eat the LLM budget.
+      // Under load the headline is the first thing to go (templates instead), never the card.
+      const aiOk = draft.ballsMissed >= 12 && overload.admits('sheddable') && (await store.hitRateLimit('rl:catchup-ai', 6, 60_000)).allowed;
+      const catchup = await withAiHeadline(draft, aiOk ? llm : offline);
+      const ended = [...new Set(balls.filter((b) => b.events.includes('innings_end')).map((b) => `${b.cycle}:${b.innings}`))].slice(-4);
+      const summaries: InningsSummary[] = [];
+      for (const k of ended) {
+        const [cycle, innings] = k.split(':').map(Number);
+        const { rows } = await db.query<{ summary: InningsSummary }>('SELECT summary FROM innings_summaries WHERE match_id = $1 AND cycle = $2 AND innings = $3', [m.id, cycle, innings]);
+        if (rows[0]) summaries.push(rows[0].summary);
+      }
+      return { ...catchup, summaries };
+    });
   });
 
   // ---- G2: innings summaries
   r.get('/:id/summaries', async (req, res) => {
     const m = await loadMatch(req);
     const q = parse(summariesQuery, req.query);
-    res.json({ summaries: await listSummaries(db, m.id, { cycle: q.cycle, limit: q.cycle ? 2 : 6 }) });
+    await snapshot(req, res, `summaries:${q.cycle ?? ''}`, async () => ({ summaries: await listSummaries(db, m.id, { cycle: q.cycle, limit: q.cycle ? 2 : 6 }) }));
   });
 
   // ---- Player profiles and the highlights reel (computed from stored balls; no video)
   r.get('/:id/players', async (req, res) => {
     const m = await loadMatch(req);
-    const data = await players.data(m.id);
-    res.json({
-      window: data.window,
-      squads: squads().map((t) => ({ team: t.name, short: t.short, players: t.players, bowlers: t.bowlers ?? t.players.slice(-5) })),
-      players: [...data.profiles.values()].map((p) => ({
-        name: p.name, team: p.team, short: p.short, role: p.role, battingPosition: p.battingPosition,
-        batting: { innings: p.batting.innings, runs: p.batting.runs, strikeRate: p.batting.strikeRate, sixes: p.batting.sixes, highest: p.batting.highest },
-        bowling: { innings: p.bowling.innings, wickets: p.bowling.wickets, economy: p.bowling.economy, best: p.bowling.best },
-      })),
+    await snapshot(req, res, 'players', async () => {
+      const data = await players.data(m.id);
+      return {
+        window: data.window,
+        squads: squads().map((t) => ({ team: t.name, short: t.short, players: t.players, bowlers: t.bowlers ?? t.players.slice(-5) })),
+        players: [...data.profiles.values()].map((p) => ({
+          name: p.name, team: p.team, short: p.short, role: p.role, battingPosition: p.battingPosition,
+          batting: { innings: p.batting.innings, runs: p.batting.runs, strikeRate: p.batting.strikeRate, sixes: p.batting.sixes, highest: p.batting.highest },
+          bowling: { innings: p.bowling.innings, wickets: p.bowling.wickets, economy: p.bowling.economy, best: p.bowling.best },
+        })),
+      };
     });
   });
 
@@ -248,22 +272,24 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
     const q = parse(highlightsQuery, req.query);
     const who = q.player ? findPlayer(q.player) : null;
     if (q.player && !who) throw notFound('Player not found');
-    const data = await players.data(m.id);
-    const list = data.highlights.filter(
-      (h) =>
-        (q.type === 'all' || h.type === (q.type as HighlightType)) &&
-        (!who || h.player === who.name) &&
-        (q.cycle === undefined || h.cycle === q.cycle) &&
-        (q.before === undefined || h.seq < q.before),
-    );
-    let end = Math.min(q.limit, list.length);
-    while (end < list.length && list[end].seq === list[end - 1].seq) end++; // keep a ball's highlights on one page (paging is by seq)
-    const page = list.slice(0, end);
-    res.json({ window: data.window, highlights: page, hasMore: list.length > page.length });
+    await snapshot(req, res, `hl:${q.type}:${who?.name ?? ''}:${q.cycle ?? ''}:${q.before ?? ''}:${q.limit}`, async () => {
+      const data = await players.data(m.id);
+      const list = data.highlights.filter(
+        (h) =>
+          (q.type === 'all' || h.type === (q.type as HighlightType)) &&
+          (!who || h.player === who.name) &&
+          (q.cycle === undefined || h.cycle === q.cycle) &&
+          (q.before === undefined || h.seq < q.before),
+      );
+      let end = Math.min(q.limit, list.length);
+      while (end < list.length && list[end].seq === list[end - 1].seq) end++; // keep a ball's highlights on one page (paging is by seq)
+      const page = list.slice(0, end);
+      return { window: data.window, highlights: page, hasMore: list.length > page.length };
+    });
   });
 
   // ---- Web Push: wicket alerts
-  r.post('/:id/push/subscribe', auth.optionalAuth, async (req, res) => {
+  r.post('/:id/push/subscribe', overload.guard('sheddable'), auth.optionalAuth, async (req, res) => {
     const m = await loadMatch(req);
     if (!push?.enabled) throw new HttpError(503, 'push_disabled', 'Push notifications are not configured on this server');
     const rl = await store.hitRateLimit(`rl:push:${req.ip}`, 20, 60_000);

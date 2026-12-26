@@ -8,7 +8,8 @@ A real-time cricket match centre with AI:
 - **Ask the match**, which answers every question with *receipts*;
 - **While You Were Away**, a catch-up card;
 - AI innings summaries and wicket push alerts;
-- **player profiles** (batting, bowling, wagon wheel, form, a verified AI summary) and a **highlights reel** with animated replays.
+- **player profiles** (batting, bowling, wagon wheel, form, a verified AI summary) and a **highlights reel** with animated replays;
+- **built for a stadium crowd:** 10,000 fans opening and reloading at once on two free-tier machines, with zero failed requests and zero missed balls. See [ARCHITECTURE.md §5](ARCHITECTURE.md#5-built-for-a-stadium-the-load-architecture).
 
 It's an installable, offline-capable PWA. The always-live match (`demo`) loops forever, one ball every ≤ 3 s. It has two sources:
 - **Recorded real match (what the live app runs):** India v Pakistan, ICC Men's T20 World Cup 2022, MCG, 23 Oct 2022 (Kohli 82*, India won by 4 wickets). Every real delivery, with real batters, bowlers, fielders and dismissals, is replayed through the same pipeline as live data. Sequencing, WebSocket fan-out, predictions, chat, AI commentary, Ask, summaries, player profiles and highlights all run on it. `SIM_SOURCE=ind-pak-2022`.
@@ -52,8 +53,17 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (230 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (244 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
+npm run storm -- --url http://localhost:8080 --fans 2000 --waves 2 --workers 8   # stadium storm: open + reload waves
+```
+
+The stadium benchmark runs the production image at production size (2 containers × 1 CPU, 256 MB) with the load generator in its own Linux container. Use it for 10,000+ fans: Windows and macOS loopback refuse bursts of connections long before the server does.
+
+```bash
+docker compose up -d && docker build -t krikbuzz-load:new .            # from the repo root
+IMAGE=krikbuzz-load:new FANS=10000 WAVES=2 HOLD=75 GENERATORS=10 server/scripts/stadium-bench.sh
+IMAGE=krikbuzz-load:new FANS=5000 WAVES=1 HOLD=60 LOGINS=1000 server/scripts/stadium-bench.sh   # + login storm
 ```
 
 [`server/test/contract.test.ts`](server/test/contract.test.ts) checks every endpoint in the brief, in the brief's order. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the type check, all tests against real Postgres and Redis, and the web build on every push.
@@ -74,6 +84,8 @@ See [`server/.env.example`](server/.env.example). Without an LLM key the app sti
 | `LLM_RPM`, `LLM_DAILY_CAP` | Shared budgets; commentary is capped so Ask and summaries always keep quota |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Web Push wicket alerts (optional) |
 | `WEB_DIST` | Built PWA to serve (the Docker image sets it) |
+| `WS_MAX_CONNECTIONS` | Live sockets per instance before new ones get 503 + Retry-After (default 9500) |
+| `HASH_CONCURRENCY`, `HASH_QUEUE` | bcrypt jobs running / allowed to wait per instance (defaults 2 / 200) |
 
 ## Test logins
 
@@ -128,7 +140,7 @@ WebSocket message types:
 
 | | Feature | Status | How it's verified |
 |---|---|---|---|
-| M1 | Auth, fan/admin roles enforced on the server | ✅ | `auth.test.ts`: role read from the DB, not the token; forged or elevated tokens rejected |
+| M1 | Auth, fan/admin roles enforced on the server | ✅ | `auth.test.ts`: role read from the DB (cached at most 5 s per user), not the token; forged or elevated tokens rejected |
 | M2 | Sequenced balls, scoreboard correct to the ball | ✅ | `engine.test.ts` cross-checks the simulator against an independent scorecard over 300 random matches |
 | M3 | WS fan-out < 1 s, reconnect replay in order | ✅ | `ws.test.ts` (incl. a forced race during replay); live load test p99 89 ms; browser test: offline 6 s → 0 gaps, 0 duplicates |
 | M4 | Predictions: lock at the first ball, one per over, 10/3 scoring, live leaderboard | ✅ | `predictions.test.ts` (incl. 10 parallel duplicates, racing the ball) |
@@ -137,6 +149,7 @@ WebSocket message types:
 | M6a | AI commentary per ball, never blocking, grounded | ✅ | number verifier + template fallback, `ai-unit.test.ts` |
 | M6b | **Ask the match**, grounded, refuses what it can't answer | ✅ | `ask.test.ts`: rules, verified AI answers, hallucinated numbers withheld, injection, refusals. Greetings, thanks, help, recaps and "who's winning" are answered from the scorecard with no AI call; when the AI is out of quota the fan gets the live state with receipts instead of a dead end. Groq's free tier allows 100 requests/day per model, so generation falls back across three models and ball commentary uses templates in production, leaving the AI budget for fans' questions |
 | M7 | Mobile-first UI, loading/empty/error/offline states, a11y | ✅ | browser E2E 25/25 (mobile + desktop); labelled controls, ARIA tabs with arrow keys, live announcer for wickets, 44 px targets, reduced motion |
+| Scale | **Built for a stadium** (load architecture, [ARCHITECTURE.md §5](ARCHITECTURE.md#5-built-for-a-stadium-the-load-architecture)) | ✅ | Five layers: an in-process **edge** serves the shell and hot snapshots before the framework; a **snapshot cache** keyed by match events builds each response once per ball (single-flight, brotli/gzip once, ETag → 304); **overload control** sheds AI first and writes next, never the score (503 + jittered Retry-After the app obeys), with a queue-time **bcrypt bulkhead** for login storms; the **WebSocket hub** caches replay frames, corks replays, caps sockets per machine and closes with 1012 on deploys. Each idea is traced to its source (Facebook Live, memcache leases, Netflix, Google SRE, WeChat DAGOR, AWS, Hotstar, Discord). `scale.test.ts` (single-flight, no staleness after a ball, 304/brotli, shedding order, bulkhead, socket cap, edge = Express byte for byte). **Stadium benchmark** on the production image at production size: 10,000 fans × 2 reload waves **PASS** (0 failed of 30,000 page and socket opens, 0 missed of 230,000 balls, live p99 195 ms, 307 Postgres transactions vs 269,458 and a FAIL before) |
 | G1 | 2 instances over Redis pub/sub | ✅ | `redis-scale.test.ts`: cross-instance fan-out, shared rate limit, leader failover < 7 s |
 | Resilience | Keeps running if Redis is down or over its free quota | ✅ | `resilience.test.ts` (dead Redis stub: Postgres lease leader, Postgres backstop to the other instance, gap fill, concurrent migrations); real chaos test below |
 | G2 | AI innings summary with 3 highlights | ✅ | `day2.test.ts`: highlights chosen in code, AI phrasing kept only if every number is grounded |
@@ -156,6 +169,25 @@ WebSocket message types:
 | Bonus | Voice Ask (English / Hindi) | ✅ | Web Speech API (`en-IN`/`hi-IN`), read-aloud answers; shown only where the browser supports it (Chrome, Edge, Safari) |
 
 ## Measured results
+
+**Stadium benchmark** (`server/scripts/stadium-bench.sh`): the production image at production size (2 × 1 CPU, 256 MB, like the Fly machines), Redis pub/sub, a fresh Postgres, and the load generator in its own container. "Before" is the previously deployed code on the same harness.
+
+```
+10,000 fans · 2 reload waves (everyone reloads at once) · 30,000 page opens
+                         before                      after
+result                   FAIL                        PASS
+failed socket opens      9,336                       0
+failed page loads        1,049                       0
+match snapshot p50/p99   23.7 s / 47.8 s             3.0 s / 7.1 s
+live ball p99            237 ms                      195 ms (100% < 1 s)
+missed/dup/out of order  0/0/0                       0/0/0 of 230,000 balls
+postgres transactions    269,458                     307
+peak memory / machine    104 MB                      96 MB (cap 256 MB)
+
+login storm: 1,000 signups, then 1,000 logins, at once, while 5,000 fans watch
+every fan signed up and logged in (shed attempts retried after Retry-After)
+live ball p99 264 ms · 0 missed of 245,625
+```
 
 Live, from India against the deployed app (2 Fly machines in Singapore, Upstash Redis in Mumbai, Neon Postgres):
 
@@ -222,6 +254,15 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Photos:** only freely licensed Wikimedia Commons images, each with author and licence recorded. Fetching was paced with a generic user agent.
   - **Player summary budget:** a summary per player per ball would burn the free LLM quota. Summaries are frozen at the last finished game, globally rate-limited and verified like Ask.
   - **Lobbies and calls:** the server suite found that `drain()` in tests could return before the latest ball's follow-up work (the innings summary) had started, because the simulator fires that work without awaiting it. The orchestrator now tracks it, so tests can't race it. In the browser, the call's channel is only re-joined after the server confirms the channel (joins are checked asynchronously), otherwise a reconnect could be refused. Signals are addressed to one peer and the server drops them for anyone else, so a fan can't read another pair's call setup. Only peers already in the call make offers, so two browsers never offer to each other at once.
+  - **Load architecture (stadium benchmark):** the goal was to hold a crowd opening and reloading at once, with each design choice traced to published practice (ARCHITECTURE.md §5). What testing caught along the way:
+    - **The first local numbers were the generator, not the server:** one Node process timing 2,000 fans was CPU-bound. Split the load generator over worker processes on one absolute timeline.
+    - **Windows loopback refuses bursts:** past about 200 pending connections, whatever backlog the server asks for. Moved the benchmark to Linux containers sized like the Fly machines; the server's backlog is now 8,192 for Linux.
+    - **Reloads never sent `If-None-Match`:** my own tool forgot to keep ETags, which hid the 304 path. Fixed in the tool.
+    - **The bcrypt queue let jobs wait, then expire at the deadline:** about 1,100 wasted waits in a login storm. It now measures job time and refuses at once, with an honest Retry-After, when the wait would pass the deadline.
+    - **The edge served the app shell without the CSP:** caught by an existing test. It now sends helmet's headers, captured once.
+    - **A test stubbing `store.publish` recursed through the versioning wrapper:** the wrapper now keeps its own override slot.
+    - **Releasing a forced overload level left shedding on for 2 s:** `force(null)` now resets to normal.
+    - **Every benchmark signup came from one container IP**, so the per-IP abuse limit (300/min) correctly refused it. The generator now sends a per-fan `X-Forwarded-For`, as Fly's proxy does for real fans.
   - **Offline/online:** half-open sockets after a network switch left the client stuck on "Reconnecting". Added drop-on-offline and a 20 s silence watchdog.
 - **Where AI is used at runtime:** commentary, Ask (open questions only), innings summary phrasing, the catch-up headline and chat moderation tier 2. Each is checked by a number verifier or falls back. AI is never used in the scoreboard maths, auth, prediction scoring, or choosing highlights.
 
@@ -232,6 +273,10 @@ server/src
   config.ts        env validation
   db/              schema (applied at boot), pool, seed
   infra/store.ts   Redis or in-memory: pub/sub, leader lock, rate limits, presence
+  infra/edge.ts    in-process edge: shell, assets and built snapshots served before Express
+  infra/snapshot.ts versioned snapshot cache: one build per match event, single-flight, br/gzip, ETag
+  infra/overload.ts overload control: criticality shedding, queue-time bcrypt bulkhead
+  infra/static.ts  the PWA from memory, pre-compressed
   auth/            bcrypt + JWT, role checks against the DB
   sim/             pure engine (seeded RNG) + simulator (leader lock, epoch fencing)
   score/           pure scorecard function
@@ -243,7 +288,7 @@ server/src
   players/         profiles, highlights, shot directions, verified AI player summary
   push/            Web Push wicket alerts
 server/test        unit, integration and contract tests (real Postgres, Redis)
-server/scripts     load test
+server/scripts     load test, stadium storm (storm.ts), production-size benchmark (stadium-bench.sh)
 web/src            React PWA: live store (WS + replay), components, client scorecard, SVG art and replays
 web/public         service worker, manifest, icons
 ```

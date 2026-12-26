@@ -43,6 +43,11 @@ const schema = z.object({
   VAPID_SUBJECT: z.string().default('https://krikbuzz-live-js.fly.dev'),
   // Built web client to serve from the same origin (optional; the API works without it).
   WEB_DIST: z.string().optional(),
+  // Capacity (see ARCHITECTURE.md "Built for a stadium"). Live sockets one instance accepts before
+  // asking fans to retry elsewhere, and how many bcrypt jobs run / wait at once.
+  WS_MAX_CONNECTIONS: z.coerce.number().int().positive().default(9500),
+  HASH_CONCURRENCY: z.coerce.number().int().positive().default(2),
+  HASH_QUEUE: z.coerce.number().int().min(0).default(200),
 });
 
 export type Config = z.infer<typeof schema> & { INSTANCE_ID: string; corsOrigins: string[] };
