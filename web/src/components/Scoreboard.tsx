@@ -3,7 +3,7 @@ import type { LiveStore } from '../live';
 import { useLive } from '../live';
 import { computeScore, toBallLike } from '../score';
 import { ballChip, openPlayer, short } from '../ui';
-import { PlayerAvatar, StadiumHero, StadiumPhoto, TeamCrest } from './Art';
+import { matchPos, PlayerAvatar, StadiumHero, StadiumPhoto, TeamCrest } from './Art';
 
 export function Scoreboard({ store }: { store: LiveStore }) {
   const score = useLive(store, (s) => s.score);
@@ -53,7 +53,7 @@ export function Scoreboard({ store }: { store: LiveStore }) {
   return (
     <section className="scoreboard" aria-label="Scoreboard">
       <div className="sb-hero">
-        {recorded ? <StadiumPhoto caption={match?.source?.venue ?? 'Stadium'} teams={[match?.teamA ?? score.battingTeam, match?.teamB ?? other]} /> : <StadiumHero batting={score.battingTeam} bowling={other} />}
+        {recorded ? <StadiumPhoto caption={match?.source?.venue ?? 'Stadium'} teams={[match?.teamA ?? score.battingTeam, match?.teamB ?? other]} pos={latest ? matchPos(latest.innings, latest.over, latest.ballInOver) : null} /> : <StadiumHero batting={score.battingTeam} bowling={other} />}
         <span className="sb-game">
           {recorded ? `${match?.source?.event?.replace(/^ICC Men's /, '').replace(/,.*$/, '') ?? 'Recorded match'} · ${match?.source?.venue?.split(',')[0] ?? ''} · Replay ${score.cycle}` : `Game ${score.cycle} · ${match?.oversPerInnings ?? 5}-over demo`}
         </span>

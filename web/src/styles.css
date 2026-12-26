@@ -667,7 +667,7 @@ body {
 @keyframes kenburns { from { transform: scale(1); } to { transform: scale(1.07) translate(-1.5%, -1%); } }
 /* the 16:9 player is sized to cover the stage (like object-fit: cover) and nudged past YouTube's chrome */
 .hero-video { position: absolute; inset: 0; z-index: 1; pointer-events: none; animation: clip-in .9s ease-out both; }
-.hero-video iframe { position: absolute; left: 50%; top: 50%; border: 0; width: max(100cqw, 177.78cqh); height: max(100cqh, 56.25cqw); transform: translate(-50%, -50%) scale(1.18); }
+.hero-video iframe { position: absolute; left: 50%; top: 50%; border: 0; width: max(100cqw, 177.78cqh); height: max(100cqh, 56.25cqw); transform: translate(-50%, -50%) scale(1.32); }
 @keyframes clip-in { from { opacity: 0; } }
 .hero-photo::after { z-index: 2; }
 .phase-clip::after, .phase-versus::after { background: linear-gradient(180deg, rgba(2, 20, 34, .5) 0%, transparent 26%, transparent 52%, rgba(2, 20, 34, .82) 100%) !important; }
@@ -1120,3 +1120,73 @@ body {
   .dc-head-actions .dc-btn { padding: 0 .55rem; }
 }
 @media (prefers-reduced-motion: reduce) { .dc-dots i { animation: none; } .dc-rail { transition: none; } }
+
+/* ---------- type: Barlow (self-hosted, SIL OFL) for text and headings; numbers keep the system face */
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 400; font-style: normal; font-display: swap; src: url('/fonts/barlow-semi-condensed-400.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 500; font-style: normal; font-display: swap; src: url('/fonts/barlow-semi-condensed-500.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 600; font-style: normal; font-display: swap; src: url('/fonts/barlow-semi-condensed-600.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Semi Condensed'; font-weight: 700 900; font-style: normal; font-display: swap; src: url('/fonts/barlow-semi-condensed-700.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-style: normal; font-display: swap; src: url('/fonts/barlow-condensed-600.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-style: normal; font-display: swap; src: url('/fonts/barlow-condensed-700.woff2') format('woff2'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 800 900; font-style: normal; font-display: swap; src: url('/fonts/barlow-condensed-800.woff2') format('woff2'); }
+:root {
+  --font-ui: 'Barlow Semi Condensed', 'Noto Sans Devanagari', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-head: 'Barlow Condensed', 'Barlow Semi Condensed', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --font-num: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  font-family: var(--font-ui);
+  font-size: 17px;
+}
+button, input, select, textarea { font-family: inherit; }
+h1, h2, h3, .brand, .vs-mark, .vs-team strong, .dc-welcome strong, .dc-head h2, .ph-id h2 { font-family: var(--font-head); letter-spacing: .005em; }
+h2 { font-size: 1.22rem; font-weight: 700; }
+h3 { font-weight: 700; }
+.eyebrow, .sb-label, .tile-l, .stat-strip dt, .sb-rates dt, .dc-group, .dc-label, .tab, [role="tab"] { font-family: var(--font-head); letter-spacing: .04em; }
+.runs, .overs, .sb-other, .sb-rates dd, .fig, .num, td, .tile-v, .perf-val, .pt-val, .h2h-score, .h2h-n, .ph-big, .ph-code, .rvalue, .stat-strip dd, .chips, .cu-stats b {
+  font-family: var(--font-num);
+}
+
+/* ---------- no glowing "live" dots anywhere: the words say it */
+.status .dot, .sb-phase i, .hero-live i, .mp-card.live .mp-top i, .live-dot.inline { display: none; }
+.live-dot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); animation: none; }
+.tl-post.live .tl-dot { animation: none; }
+.dc-dot.on { box-shadow: none; }
+
+/* ---------- While you were away: compact, collapsible, in the app's cyan */
+.catchup { position: relative; overflow: hidden; padding: .9rem 1rem .8rem; border: 1px solid #bae6fd; background: linear-gradient(160deg, #f0faff 0%, #fff 55%); }
+.catchup::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--brand-grad); }
+.cu-head { display: flex; align-items: center; gap: .6rem; }
+.cu-badge { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--soft); color: var(--primary-2); flex-shrink: 0; }
+.cu-title { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.15; }
+.cu-title .eyebrow { color: var(--primary-2); font-weight: 700; font-size: .78rem; text-transform: uppercase; }
+.cu-meta { font-size: .78rem; color: var(--muted); }
+.cu-close { width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 1.35rem; line-height: 1; cursor: pointer; }
+.cu-close:hover { background: var(--soft); color: var(--text); }
+.catchup .cu-headline { margin: .55rem 0 .45rem; font-size: 1.15rem; line-height: 1.25; color: var(--text); }
+.cu-headline .tag { margin-left: .4rem; vertical-align: middle; }
+.cu-stats { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .55rem; }
+.cu-stats span { display: inline-flex; align-items: baseline; gap: .25rem; padding: .18rem .55rem; border-radius: 999px; background: #fff; border: 1px solid var(--border); font-size: .8rem; color: var(--muted); }
+.cu-stats b { color: var(--text); font-size: .9rem; }
+.cu-major { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.cu-major li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .35rem .5rem; border-radius: 10px; background: rgba(255, 255, 255, .8); border: 1px solid #e6f2f8; }
+.cu-ic { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: .74rem; font-weight: 800; color: #fff; background: var(--dot); font-family: var(--font-num); }
+.k-wicket .cu-ic { background: var(--wicket); }
+.k-six .cu-ic { background: var(--six); }
+.k-four .cu-ic { background: var(--four); }
+.k-innings_end .cu-ic, .k-match_end .cu-ic { background: var(--primary-2); font-size: .7rem; }
+.cu-txt { font-size: .9rem; line-height: 1.25; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cu-ov { font-family: var(--font-num); font-size: .74rem; font-weight: 700; color: var(--muted); }
+.cu-now { display: flex; align-items: center; gap: .5rem; margin: .55rem 0 0; font-size: .88rem; font-weight: 600; }
+.cu-now span { padding: .1rem .45rem; border-radius: 6px; background: var(--primary-2); color: #fff; font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
+.cu-more { display: inline-flex; align-items: center; gap: .3rem; margin-top: .55rem; padding: .3rem 0; border: 0; background: none; color: var(--primary-2); font-weight: 700; font-size: .86rem; cursor: pointer; }
+.cu-more svg { transition: transform .2s; }
+.cu-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.cu-full { margin-top: .4rem; padding-top: .55rem; border-top: 1px dashed #cfe6f1; animation: cu-in .2s ease-out; }
+@keyframes cu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cu-sub { font-size: .95rem; margin: .6rem 0 .3rem; }
+.catchup .cu-bullets { margin: 0; padding-left: 1.1rem; font-size: .9rem; }
+.catchup .cu-moments { font-size: .88rem; }
+@media (prefers-reduced-motion: reduce) { .cu-full { animation: none; } }
+
+/* hero: this hour's moment */
+.hero-moment { position: absolute; z-index: 3; top: .8rem; left: .8rem; display: inline-flex; align-items: center; gap: .45rem; max-width: calc(100% - 6.5rem); padding: .3rem .7rem .3rem .35rem; border-radius: 999px; background: rgba(8, 47, 73, .72); backdrop-filter: blur(8px); color: #fff; font-size: .8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: clip-in .5s ease-out both; }
+.hero-moment b { padding: .08rem .45rem; border-radius: 999px; background: #fff; color: var(--primary-2); font-family: var(--font-num); font-size: .72rem; font-weight: 800; }

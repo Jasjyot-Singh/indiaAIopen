@@ -154,11 +154,23 @@ export class HttpLlm implements Llm {
       const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
       const text = data.choices?.[0]?.message?.content?.trim();
       if (!text) throw new Error(`${p.name} empty response`);
-      return text;
+      return cleanText(text);
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+// Some models emit typographic spaces, or their UTF-8 bytes read as cp1252 ("â€¯" for a narrow
+// no-break space). Fans should never see that: map both back to plain characters.
+const MOJIBAKE: Array<[string, string]> = [
+  ['\u00e2\u20ac\u00af', ' '], ['\u00e2\u20ac\u2030', ' '], ['\u00e2\u20ac\u2122', "'"], ['\u00e2\u20ac\u02dc', "'"],
+  ['\u00e2\u20ac\u0153', '"'], ['\u00e2\u20ac\u009d', '"'], ['\u00e2\u20ac\u201c', '-'], ['\u00e2\u20ac\u201d', '-'], ['\u00c2\u00a0', ' '],
+];
+export function cleanText(s: string): string {
+  let out = s;
+  for (const [bad, good] of MOJIBAKE) out = out.split(bad).join(good);
+  return out.replace(/[\u00a0\u2007\u2009\u200a\u202f]/g, ' ').replace(/[\u200b\u2060\ufeff]/g, '').replace(/ {2,}/g, ' ');
 }
 
 export function createLlm(

@@ -180,3 +180,12 @@ describe('LLM provider handling', () => {
     }
   });
 });
+
+describe('cleanText: model output never shows broken characters', () => {
+  it('maps mojibake and typographic spaces back to plain text', async () => {
+    const { cleanText } = await import('../src/ai/llm.js');
+    expect(cleanText('need\u00e2\u20ac\u00af99 off\u202f52 balls')).toBe('need 99 off 52 balls');
+    expect(cleanText('\u00e2\u20ac\u0153Kohli\u00e2\u20ac\u009d it\u00e2\u20ac\u2122s on')).toBe('"Kohli" it\'s on');
+    expect(cleanText('Rauf \u2014 3/21')).toBe('Rauf \u2014 3/21');
+  });
+});
