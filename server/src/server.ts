@@ -14,7 +14,8 @@ import { Hub } from './ws/hub.js';
 import { SocialHub } from './ws/social.js';
 import { RoomService } from './chat/rooms.js';
 import { getMatch } from './matches/repo.js';
-import { createApp } from './app.js';
+import { createApp, securityHeaders } from './app.js';
+import { Edge } from './infra/edge.js';
 import type { Rng } from './sim/engine.js';
 import { PushService, type PushSender } from './push/service.js';
 import { AskCache } from './ai/ask.js';
@@ -22,6 +23,8 @@ import { PlayerService } from './players/service.js';
 import { useSource } from './sim/source.js';
 import { resolve } from 'node:path';
 import { ResilientStore, pgLease } from './infra/resilient.js';
+import { LiveVersions, SnapshotCache, versionedStore } from './infra/snapshot.js';
+import { Bulkhead, Overload } from './infra/overload.js';
 
 export interface StartOptions {
   db?: Db;
@@ -45,6 +48,9 @@ export interface RunningServer {
   orchestrator: LiveOrchestrator;
   predictions: PredictionService;
   push: PushService;
+  cache: SnapshotCache;
+  overload: Overload;
+  hashing: Bulkhead;
   close(): Promise<void>;
 }
 
@@ -58,7 +64,13 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
 
   // Redis, wrapped so an outage or exhausted quota degrades to Postgres/memory instead of taking the app down.
   const lease = pgLease(db);
-  const store: Store = opts.store ?? (config.REDIS_URL ? new ResilientStore(createStore(config.REDIS_URL), lease.acquire, lease.release) : createStore());
+  const baseStore: Store = opts.store ?? (config.REDIS_URL ? new ResilientStore(createStore(config.REDIS_URL), lease.acquire, lease.release) : createStore());
+  // Every publish/delivery on a match channel bumps that match's version, which keys the snapshot cache.
+  const versions = new LiveVersions();
+  const store = versionedStore(baseStore, versions);
+  const cache = new SnapshotCache();
+  const overload = new Overload().start();
+  const hashing = new Bulkhead('password hashing', config.HASH_CONCURRENCY, config.HASH_QUEUE, 4000);
   const llm = opts.llm ?? createLlm(config, store);
   const predictions = new PredictionService(db);
   const chat = new ChatService(db, store, llm);
@@ -81,6 +93,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
 
   const server = http.createServer();
   const hub = new Hub(db, store, config.INSTANCE_ID, (m) => log(`[ws] ${m}`), opts.recentBalls);
+  hub.maxConnections = config.WS_MAX_CONNECTIONS;
   const social = new SocialHub(store, config.JWT_SECRET, (u, room, match) => rooms.canAccess(u, room, match), async (id) => !!(await getMatch(db, id)));
   const app = createApp({
     config, db, store, llm,
@@ -91,16 +104,23 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     askCache: new AskCache(),
     players: new PlayerService(db, llm, store),
     webDist: config.WEB_DIST ?? resolve(process.cwd(), '../web/dist'),
-    stats: () => ({ connections: hub.connectionCount, socialConnections: social.connectionCount }),
+    stats: () => ({ connections: hub.connectionCount, socialConnections: social.connectionCount, wsRefused: hub.refused, edge: edge.stats() }),
+    cache, versions, overload, hashing,
   });
-  server.on('request', app);
+  // The edge answers hot reads from memory before Express; everything else goes to the app.
+  const edge = new Edge(cache, versions, securityHeaders(config), app.locals.files);
+  server.on('request', (req, res) => {
+    if (!edge.handle(req, res)) app(req, res);
+  });
   hub.attach(server);
   social.attach(server);
   // Keep-alive longer than typical proxy idle timeouts to avoid 502s.
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
-  await new Promise<void>((resolve) => server.listen(config.PORT, resolve));
+  // A deep accept queue: a reload storm arrives as thousands of SYNs in the same second, and the
+  // default backlog (511) turns the overflow into refused connections before Node even sees them.
+  await new Promise<void>((resolve) => server.listen({ port: config.PORT, backlog: 8192 }, resolve));
   const port = (server.address() as AddressInfo).port;
   await hub.warm(DEMO_MATCH_ID); // subscribed + recent balls preloaded before the first fan arrives
   await simulator.start();
@@ -117,10 +137,14 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     orchestrator,
     predictions,
     push,
+    cache,
+    overload,
+    hashing,
     async close() {
       if (closed) return;
       closed = true;
       await simulator.stop();
+      overload.stop();
       await hub.close();
       await social.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -60,19 +60,44 @@ function bearer(header: string | undefined): string | null {
   return scheme?.toLowerCase() === 'bearer' && token ? token : null;
 }
 
+const USER_TTL_MS = 5_000;
+const USER_CACHE_MAX = 50_000;
+
 /**
- * The role is read from the database on every request, not trusted from the token,
- * so a demoted admin loses access immediately and a forged role claim is useless.
+ * The role is read from the database, not trusted from the token, so a forged role claim is
+ * useless and a demoted admin loses access within USER_TTL_MS. Lookups are cached for those few
+ * seconds and concurrent lookups for one user share a single query, so 10,000 signed-in fans
+ * acting at once cost at most one query per fan per 5 s instead of one per request.
  */
-export function authMiddleware(db: Db, secret: string) {
+export function authMiddleware(db: Db, secret: string, ttlMs = USER_TTL_MS) {
+  const users = new Map<string, { user: AuthUser | null; at: number }>();
+  const pending = new Map<string, Promise<AuthUser | null>>();
+  const lookup = (id: string): Promise<AuthUser | null> => {
+    const hit = users.get(id);
+    if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.user);
+    let p = pending.get(id);
+    if (!p) {
+      p = db
+        .query<{ id: string; role: Role; name: string }>('SELECT id, role, name FROM users WHERE id = $1', [id])
+        .then(({ rows }) => {
+          users.delete(id);
+          users.set(id, { user: rows[0] ?? null, at: Date.now() });
+          if (users.size > USER_CACHE_MAX) users.delete(users.keys().next().value!);
+          return rows[0] ?? null;
+        })
+        .finally(() => pending.delete(id));
+      pending.set(id, p);
+    }
+    return p;
+  };
   const resolve = async (header: string | undefined): Promise<AuthUser | null> => {
     const token = bearer(header);
     if (!token) return null;
     const claims = verifyToken(token, secret);
     if (!claims) throw new HttpError(401, 'invalid_token', 'Invalid or expired token');
-    const { rows } = await db.query<{ id: string; role: Role; name: string }>('SELECT id, role, name FROM users WHERE id = $1', [claims.id]);
-    if (!rows[0]) throw new HttpError(401, 'invalid_token', 'User no longer exists');
-    return rows[0];
+    const user = await lookup(claims.id);
+    if (!user) throw new HttpError(401, 'invalid_token', 'User no longer exists');
+    return user;
   };
 
   const requireAuth: RequestHandler = async (req, _res, next) => {

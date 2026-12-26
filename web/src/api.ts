@@ -17,7 +17,26 @@ export const tokenStore = {
   set: (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)),
 };
 
-async function request<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number } = {}): Promise<T> {
+type RequestOpts = { auth?: boolean; timeoutMs?: number };
+
+/**
+ * When the server is shedding load (a reload storm, a wicket everyone reacts to) it answers
+ * 503 "overloaded" with a jittered Retry-After *before* doing any work, so retrying is always safe.
+ * We wait what it asks (capped) and try again, so a fan sees a short delay instead of an error.
+ */
+async function request<T>(method: string, path: string, body?: unknown, opts: RequestOpts = {}): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce<T>(method, path, body, opts);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== 'overloaded' || attempt >= 3) throw err;
+      const wait = Math.min(Number(err.details.retryAfterMs) || 2000, 10_000);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
+async function requestOnce<T>(method: string, path: string, body?: unknown, opts: RequestOpts = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['content-type'] = 'application/json';
   const token = tokenStore.get();
