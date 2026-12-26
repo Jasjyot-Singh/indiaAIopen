@@ -129,26 +129,60 @@ export function PlayerAvatar({ name, team, role, number, size = 44 }: { name: st
  * `batting` and `bowling` tint the players, so the art follows the live match.
  */
 /**
- * The opening clip is the ICC's own video of this match (India v Pakistan, MCG, 23 Oct 2022),
- * embedded from its official YouTube channel: the rights holder hosts and serves it, we never
- * copy the footage. It opens on the winning moment, then the celebrations; we play the first 22 s.
+ * Opening clips are official uploads of this match (India v Pakistan, MCG, 23 Oct 2022) by its
+ * rights holders, embedded from their YouTube channels: they host and serve the footage, we
+ * never copy it. Each entry is one moment, cut to 5 seconds by the player's start/end
+ * parameters. Timestamps were read off the video's storyboard frames. (Official uploads of
+ * single shots are YouTube Shorts, which can't be embedded cleanly in a landscape stage.)
+ * `pos` places the moment on the match timeline: (innings - 1) * 120 + (over - 1) * 6 + ball.
  */
-const INTRO = {
-  id: 'cXxfvdVFt58',
-  start: 0,
-  end: 22,
-  credit: 'Video: ICC (official) · India v Pakistan, MCG 2022',
-  page: 'https://www.youtube.com/watch?v=cXxfvdVFt58',
-};
+interface Moment { id: string; label: string; tag: string; pos: number; video: string; start: number; credit: string }
+// ICC's "Raw vision" film of this match (landscape, 190 s); storyboard frames are 2 s apart.
+const ICC = 'cXxfvdVFt58';
+const MOMENTS: Moment[] = [
+  { id: 'last-ball', tag: '19.6', label: 'The winning hit, seen from the dugout', pos: 240, video: ICC, start: 0, credit: 'ICC (official)' },
+  { id: 'india-win', tag: 'Result', label: 'India win: the MCG erupts', pos: 241, video: ICC, start: 6, credit: 'ICC (official)' },
+  { id: 'fans', tag: 'MCG', label: '90,000 fans after the last ball', pos: 242, video: ICC, start: 36, credit: 'ICC (official)' },
+  { id: 'handshakes', tag: 'Spirit', label: 'Hardik and Pakistan share the moment', pos: 243, video: ICC, start: 42, credit: 'ICC (official)' },
+  { id: 'kohli-soaks', tag: '82*', label: 'Kohli soaks it in: 82* off 53', pos: 244, video: ICC, start: 70, credit: 'ICC (official)' },
+  { id: 'kohli-walks', tag: '82*', label: 'Kohli walks off unbeaten', pos: 245, video: ICC, start: 96, credit: 'ICC (official)' },
+];
+const CLIP_S = 5;
+const LOOP = 250; // match timeline length used for "nearest" (the replay loops)
+export const matchPos = (innings: number, over: number, ballInOver: number) => (innings - 1) * 120 + (over - 1) * 6 + ballInOver;
+
+/**
+ * The moment for this hour: the one nearest to where the replay is now (the timeline wraps,
+ * because the match loops), skipping the moments of recent hours so every hour brings a new
+ * one. It is kept for the rest of the hour.
+ */
+function pickMoment(pos: number | null): Moment {
+  const hour = Math.floor(Date.now() / 3_600_000);
+  let saved: { hour: number; id: string; recent?: string[] } | null = null;
+  try { saved = JSON.parse(localStorage.getItem('kb:moment') ?? 'null'); } catch { /* corrupt */ }
+  const keep = saved?.hour === hour ? MOMENTS.find((m) => m.id === saved!.id) : undefined;
+  if (keep) return keep;
+  const recent = [...(saved?.recent ?? []), ...(saved?.id ? [saved.id] : [])].slice(-(MOMENTS.length - 1));
+  const p = pos ?? LOOP;
+  const dist = (m: Moment) => { const d = Math.abs(m.pos - p) % LOOP; return Math.min(d, LOOP - d); };
+  const pick = MOMENTS.filter((m) => !recent.includes(m.id)).sort((a, b) => dist(a) - dist(b))[0] ?? MOMENTS[0];
+  try { localStorage.setItem('kb:moment', JSON.stringify({ hour, id: pick.id, recent })); } catch { /* private mode */ }
+  return pick;
+}
+
 const YT_ORIGIN = 'https://www.youtube-nocookie.com';
-const introSrc = () =>
-  `${YT_ORIGIN}/embed/${INTRO.id}?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&iv_load_policy=3&disablekb=1&modestbranding=1&start=${INTRO.start}&end=${INTRO.end}&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
+const clipSrc = (m: Moment) =>
+  `${YT_ORIGIN}/embed/${m.video}?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&iv_load_policy=3&disablekb=1&modestbranding=1&start=${m.start}&end=${m.start + CLIP_S}&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`;
 const introAllowed = () =>
   typeof window !== 'undefined' &&
   !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches &&
   !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 
-type Phase = 'clip' | 'versus' | 'stadium';
+// The clip plays once per app open (page load). Tests can skip it with sessionStorage kb:intro=seen.
+let clipPlayed = false;
+const clipDue = () => introAllowed() && !clipPlayed && sessionStorage.getItem('kb:intro') !== 'seen';
+
+type Phase = 'wait' | 'clip' | 'versus' | 'stadium';
 const VERSUS_MS = 2900;
 
 /** Two teams' flags swing in from the wings in 3D and meet at "VS" (CSS 3D transforms, no library). */
@@ -171,23 +205,44 @@ function Versus({ a, b }: { a: string; b: string }) {
 }
 
 /**
- * Stadium hero, one seamless stage. On the first open of a visit: the official match clip plays
- * full-bleed under the score card; when the action ends the teams face off in 3D, and the stage
- * crossfades to the stadium photo. The height never changes, so nothing below it jumps.
+ * Stadium hero, one seamless stage.
+ * - On each app open: this hour's best moment plays for 5 s, then the teams face off in 3D,
+ *   then the stage crossfades to the stadium photo.
+ * - Whenever the hero comes back into view (scrolling up, or the section opening again), the
+ *   3D face-off plays again before the stadium. The clip does not: it waits for the next open.
+ * The height never changes, so nothing below it jumps.
  */
-export function StadiumPhoto({ caption, teams }: { caption: string; teams: [string, string] }) {
+export function StadiumPhoto({ caption, teams, pos }: { caption: string; teams: [string, string]; pos: number | null }) {
   const p = PHOTOS['Melbourne Cricket Ground'];
-  const [phase, setPhase] = useState<Phase>(() => (introAllowed() && sessionStorage.getItem('kb:intro') !== 'seen' ? 'clip' : 'stadium'));
+  const [phase, setPhase] = useState<Phase>(() => (clipDue() ? 'wait' : introAllowed() ? 'versus' : 'stadium'));
+  const [moment, setMoment] = useState<Moment | null>(null);
   const [run, setRun] = useState(0); // remounts the player on replay
   const frame = useRef<HTMLIFrameElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const posRef = useRef(pos);
+  posRef.current = pos;
 
-  const toVersus = useCallback(() => setPhase((ph) => (ph === 'clip' ? 'versus' : ph)), []);
+  const toVersus = useCallback(() => setPhase((ph) => (ph === 'clip' || ph === 'wait' ? 'versus' : ph)), []);
 
-  // Clip: listen to the player's state over postMessage (no YouTube script is loaded). Ends on
-  // state 0 (ended), on a timer once it plays, or if it never starts (blocked, offline).
+  // Pick the moment once the replay position is known (or after a short wait).
+  useEffect(() => {
+    if (phase !== 'wait') return;
+    if (pos !== null) {
+      setMoment(pickMoment(pos));
+      setPhase('clip');
+      return;
+    }
+    const t = window.setTimeout(() => { setMoment(pickMoment(posRef.current)); setPhase('clip'); }, 1500);
+    return () => clearTimeout(t);
+  }, [phase, pos]);
+
+  // Clip: listen to the player's state over postMessage (no YouTube script is loaded). Ends
+  // CLIP_S seconds after it starts playing, on state 0 (ended), or if it never starts.
   useEffect(() => {
     if (phase !== 'clip') return;
+    clipPlayed = true;
     let playing = false;
+    let long = 0;
     const onMsg = (e: MessageEvent) => {
       if (e.origin !== YT_ORIGIN || typeof e.data !== 'string') return;
       try {
@@ -196,7 +251,7 @@ export function StadiumPhoto({ caption, teams }: { caption: string; teams: [stri
         if (state === 1 && !playing) {
           playing = true;
           clearTimeout(never);
-          long = window.setTimeout(toVersus, (INTRO.end - INTRO.start + 1.5) * 1000);
+          long = window.setTimeout(toVersus, (CLIP_S + 0.4) * 1000);
         }
         if (state === 0) toVersus();
       } catch { /* not ours */ }
@@ -204,7 +259,6 @@ export function StadiumPhoto({ caption, teams }: { caption: string; teams: [stri
     window.addEventListener('message', onMsg);
     const hello = window.setInterval(() => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), YT_ORIGIN), 500);
     const never = window.setTimeout(() => { if (!playing) toVersus(); }, 9000);
-    let long = 0;
     return () => {
       window.removeEventListener('message', onMsg);
       clearInterval(hello);
@@ -215,38 +269,55 @@ export function StadiumPhoto({ caption, teams }: { caption: string; teams: [stri
 
   useEffect(() => {
     if (phase !== 'versus') return;
-    sessionStorage.setItem('kb:intro', 'seen');
     const t = window.setTimeout(() => setPhase('stadium'), VERSUS_MS);
     return () => clearTimeout(t);
   }, [phase]);
 
+  // Back into view after being scrolled away: replay the face-off.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver === 'undefined' || !introAllowed()) return;
+    let away = false;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e) return;
+      if (e.intersectionRatio === 0) away = true;
+      else if (away && e.intersectionRatio >= 0.5) {
+        away = false;
+        setPhase((ph) => (ph === 'stadium' ? 'versus' : ph));
+      }
+    }, { threshold: [0, 0.5] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   const skip = () => setPhase('versus');
   const replay = () => {
+    setMoment((m) => m ?? pickMoment(posRef.current));
     setRun((r) => r + 1);
     setPhase('clip');
   };
 
   return (
-    <div className={`hero-photo phase-${phase}`}>
+    <div className={`hero-photo phase-${phase}`} ref={box}>
       <img className="hero-still" src={p.src} alt={caption} />
-      {phase === 'clip' && (
+      {phase === 'clip' && moment && (
         <div className="hero-video" key={run}>
-          <iframe ref={frame} src={introSrc()} title="Official ICC video: India v Pakistan, MCG 2022" allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" tabIndex={-1} />
+          <iframe ref={frame} src={clipSrc(moment)} title={`Official video: ${moment.label}`} allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" tabIndex={-1} />
         </div>
       )}
       {phase === 'versus' && <Versus a={teams[0]} b={teams[1]} />}
-      {phase === 'clip' ? (
+      {phase === 'clip' && moment ? (
         <>
-          <span className="hero-live"><i aria-hidden="true" />Match centre</span>
+          <span className="hero-moment"><b>{moment.tag}</b>{moment.label}</span>
           <button className="hero-skip" onClick={skip}>Skip</button>
-          <a className="hero-credit clip-credit" href={INTRO.page} target="_blank" rel="noreferrer">{INTRO.credit}</a>
+          <a className="hero-credit clip-credit" href={`https://www.youtube.com/watch?v=${moment.video}`} target="_blank" rel="noreferrer">Video: {moment.credit}</a>
         </>
       ) : (
         <>
           <span className="hero-credit">Photo: {p.author} · {p.license}</span>
           {phase === 'stadium' && introAllowed() && (
-            <button className="hero-replay" onClick={replay} aria-label="Play the official match clip again">
-              <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg> Clip
+            <button className="hero-replay" onClick={replay} aria-label="Play this hour's match moment again">
+              <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M8 5v14l11-7Z" fill="currentColor" /></svg> Moment
             </button>
           )}
         </>
