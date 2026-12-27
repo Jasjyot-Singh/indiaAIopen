@@ -55,6 +55,9 @@ a { color: var(--primary-2); }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* ---------- context note above the header */
+.replay-note { margin: 0; padding: .4rem 1rem; text-align: center; font-size: .82rem; line-height: 1.35; background: #fff7d6; color: #4a3b00; border-bottom: 1px solid #f1df9a; }
+
 /* ---------- header (brand gradient) */
 .app-header {
   position: sticky; top: 0; z-index: 20;

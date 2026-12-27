@@ -99,6 +99,10 @@ export function Header({ store, onSignIn }: { store: LiveStore; onSignIn: () => 
   const st = STATUS[conn];
 
   return (
+    <>
+    <p className="replay-note">
+      For context: this is a <b>pre-recorded replay</b> of the real India v Pakistan match (T20 World Cup 2022), streamed ball by ball as if live.
+    </p>
     <header className="app-header">
       <div className="brand">
         <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
@@ -128,5 +132,6 @@ export function Header({ store, onSignIn }: { store: LiveStore; onSignIn: () => 
         )}
       </div>
     </header>
+    </>
   );
 }
