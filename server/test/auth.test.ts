@@ -108,6 +108,18 @@ describe('M1 auth and roles', () => {
     expect((await t.http.post('/api/matches/demo/simulate').send({ action: 'step' })).status).toBe(401);
   });
 
+  it('a separate evaluator admin can be seeded from env, and is an admin too', async () => {
+    const ev = await startTestServer({ config: { EVALUATOR_EMAIL: 'evaluator@krikbuzz.dev', EVALUATOR_PASSWORD: 'evaluator-pass-1' } });
+    try {
+      const login = await ev.http.post('/api/auth/login').send({ email: 'evaluator@krikbuzz.dev', password: 'evaluator-pass-1' });
+      expect(login.body.user).toMatchObject({ role: 'admin', name: 'Evaluator Admin' });
+      const res = await ev.http.post('/api/matches/demo/simulate').set('Authorization', `Bearer ${login.body.token}`).send({ action: 'step' });
+      expect(res.status).toBe(202);
+    } finally {
+      await ev.close();
+    }
+  });
+
   it('simulate validates its body', async () => {
     const token = await adminToken(t);
     const bad = await t.http.post('/api/matches/demo/simulate').set('Authorization', `Bearer ${token}`).send({ action: 'speed', intervalMs: 10_000 });

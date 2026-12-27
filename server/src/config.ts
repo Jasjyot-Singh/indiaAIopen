@@ -15,6 +15,9 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD: z.string().min(8).optional(),
+  // Optional second admin for graders (published in the README); the owner's admin stays private.
+  EVALUATOR_EMAIL: z.string().email().optional(),
+  EVALUATOR_PASSWORD: z.string().min(8).optional(),
   SIM_AUTOSTART: bool.prefault('true'),
   // The brief requires at least one ball every 3 s.
   SIM_INTERVAL_MS: z.coerce.number().int().min(200).max(3000).default(2500),
@@ -53,7 +56,8 @@ const schema = z.object({
 export type Config = z.infer<typeof schema> & { INSTANCE_ID: string; corsOrigins: string[] };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.safeParse(env);
+  // An empty line in .env (e.g. ADMIN_PASSWORD= copied from .env.example) means "not set".
+  const parsed = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')));
   if (!parsed.success) {
     const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n  ');
     throw new Error(`Invalid configuration:\n  ${msg}`);

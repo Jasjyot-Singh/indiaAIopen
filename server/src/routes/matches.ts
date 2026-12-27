@@ -18,6 +18,7 @@ import { squads } from '../sim/teams.js';
 import { isPushServiceUrl } from '../push/service.js';
 
 const MAX_BALLS_PAGE = 5000;
+const PAUSE_COOLDOWN_MS = 5 * 60_000;
 
 const ballsQuery = z.object({
   since: z.coerce.number().int('since must be an integer').min(0, 'since must be >= 0').default(0),
@@ -312,6 +313,13 @@ export function matchRoutes({ db, store, llm, auth, predictions, chat, simulator
     const m = await loadMatch(req);
     if (!simulator || simulator.matchId !== m.id) throw new HttpError(404, 'no_simulator', 'This match has no simulator');
     const cmd = parse(simulateBody, req.body && Object.keys(req.body).length ? req.body : { action: 'step' });
+    // The demo must stay live for everyone. A pause already ends by itself after 60 s; on top of that,
+    // one pause per 5 minutes per match (shared across instances), so even a leaked admin login can
+    // never hold the match still for more than 60 s in any 6 minutes.
+    if (cmd.action === 'pause') {
+      const rl = await store.hitRateLimit(`sim:pause:${m.id}`, 1, PAUSE_COOLDOWN_MS);
+      if (!rl.allowed) throw new HttpError(429, 'pause_cooldown', 'The match was paused recently; it can be paused again in a few minutes', { retryAfterMs: rl.retryAfterMs });
+    }
     await simulator.sim.command(cmd);
     res.status(202).json({ ok: true, command: cmd });
   });

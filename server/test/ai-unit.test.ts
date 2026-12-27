@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localModeration, moderate, normalise } from '../src/chat/moderation.js';
-import { cleanLine, extractNumbers, generateCommentary, isGrounded, templateLine } from '../src/ai/commentary.js';
+import { cleanLine, extractNumbers, factsKey, generateCommentary, isGrounded, templateLine } from '../src/ai/commentary.js';
 import { redactError } from '../src/ai/llm.js';
 import type { BallMessage } from '../src/matches/repo.js';
 import { FakeLlm, disabledLlm } from './helpers.js';
@@ -230,5 +230,29 @@ describe('LLM errors shown on the public health page are redacted', () => {
     expect(out).not.toMatch(/org_01abc|key-abc|me@example\.com|console\.groq\.com/);
     expect(out.length).toBeLessThanOrEqual(160);
     expect(redactError(null)).toBeNull();
+  });
+});
+
+describe('recorded-match commentary cache (scripts/pregen-commentary.ts)', () => {
+  const ball = (over: number, runsBat: number, runs: number) =>
+    ({ type: 'ball', matchId: 'demo', seq: 7, cycle: 3, innings: 1, over, ballInOver: 2, batter: 'Shan Masood', bowler: 'Ravichandran Ashwin', battingTeam: 'Pakistan',
+      runs: runsBat, runsBat, extrasType: null, extrasRuns: 0, wicket: null, legal: true,
+      score: { innings: 1, battingTeam: 'Pakistan', runs, wickets: 2, overs: `${over - 1}.2`, runRate: 6.1, target: null, runsNeeded: null, ballsRemaining: null, matchComplete: false, result: null } }) as never;
+  const llm = new FakeLlm(() => { throw new Error('must not be called'); });
+
+  it('serves the verified line for the same delivery in any cycle, with no LLM call', async () => {
+    const b = ball(9, 4, 60);
+    const cache = { [factsKey(b)]: 'Shan Masood drives Ashwin through the covers for 4' };
+    const out = await generateCommentary({ ...(b as object), seq: 9999, cycle: 42 } as never, llm, { useLlm: true, cache });
+    expect(out).toEqual({ text: cache[factsKey(b)], source: 'ai' });
+    expect(llm.calls).toHaveLength(0);
+  });
+
+  it('never shows a cached line whose numbers or roles do not fit the ball', async () => {
+    const b = ball(9, 4, 60);
+    for (const text of ['Masood smashes Ashwin for 6', 'Masood pushes the chase along with a boundary']) {
+      const out = await generateCommentary(b, new FakeLlm(() => ''), { useLlm: false, cache: { [factsKey(b)]: text } });
+      expect(out.source).toBe('template');
+    }
   });
 });

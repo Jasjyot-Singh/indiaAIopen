@@ -156,6 +156,10 @@ describe('admin simulate commands', () => {
     const n2 = (await t.http.get('/api/matches/demo/balls?since=0')).body.balls.length;
     expect(n2).toBe(n1); // paused
     expect(t.simulator.isRunning).toBe(false);
+    // A second pause within 5 minutes is refused, so the demo can't be held still by repeated pauses.
+    const again = await send({ action: 'pause' });
+    expect(again.status).toBe(429);
+    expect(again.body.error).toBe('pause_cooldown');
   });
 
   it('reset ends the cycle, voids pending predictions, and seq keeps rising', async () => {

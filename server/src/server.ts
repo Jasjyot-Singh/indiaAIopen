@@ -60,7 +60,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
   await migrate(db);
   const source = useSource(config.SIM_SOURCE);
   const overs = source.oversPerInnings ?? config.SIM_OVERS;
-  await seed(db, { oversPerInnings: overs, adminEmail: config.ADMIN_EMAIL, adminPassword: config.ADMIN_PASSWORD, log: (m) => log(`[seed] ${m}`) });
+  await seed(db, { oversPerInnings: overs, adminEmail: config.ADMIN_EMAIL, adminPassword: config.ADMIN_PASSWORD, evaluatorEmail: config.EVALUATOR_EMAIL, evaluatorPassword: config.EVALUATOR_PASSWORD, log: (m) => log(`[seed] ${m}`) });
 
   // Redis, wrapped so an outage or exhausted quota degrades to Postgres/memory instead of taking the app down.
   const lease = pgLease(db);
