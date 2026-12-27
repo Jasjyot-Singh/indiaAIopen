@@ -1,6 +1,6 @@
 # Fly.io config for the API + WebSocket hub.
-# Two machines share Postgres (Neon) and Redis (Upstash); Redis pub/sub fans
-# every ball out to fans on both, and a Redis lock picks one simulator leader.
+# One machine on the free trial (it scales to N: Redis pub/sub fans every ball out to
+# fans on all machines, and a Redis lock picks one simulator leader).
 app = "krikbuzz-live-js"
 primary_region = "sin"      # Singapore: ~55 ms to Upstash Mumbai, close to fans in India (bom is closed to new machines)
 
@@ -23,10 +23,11 @@ primary_region = "sin"      # Singapore: ~55 ms to Upstash Mumbai, close to fans
 [http_service]
   internal_port = 8080
   force_https = true
-  # The demo match must be live 24/7: never stop machines for inactivity.
+  # The demo match must be live 24/7: never stop for inactivity, and if the platform
+  # stops the machine anyway, the proxy starts it again on the next visit.
   auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 2
+  min_machines_running = 1
   [http_service.concurrency]
     type = "connections"
     soft_limit = 5000
@@ -41,4 +42,4 @@ primary_region = "sin"      # Singapore: ~55 ms to Upstash Mumbai, close to fans
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"   # 2 x 256 MB fits Fly's $5/month free allowance
+  memory = "256mb"

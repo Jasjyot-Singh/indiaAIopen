@@ -11,7 +11,7 @@ flowchart LR
     SW["Service worker<br/>offline shell · cached scorecard · push"]
   end
 
-  subgraph Fly["Fly.io (2 machines, Singapore)"]
+  subgraph Fly["Fly.io (Singapore; 1 machine live, scales to N)"]
     direction TB
     subgraph A["Machine A"]
       HA["Edge → Express API + WS hub<br/>snapshot cache · overload control<br/>in-memory replay window"]
@@ -251,7 +251,7 @@ Nothing in the design is per-fan shared state, so capacity is added by adding ma
 | Redis pub/sub | one subscription per machine | 20 deliveries per event, independent of fans |
 | Postgres | one build per snapshot per match event | about 20× today's few queries per ball; well under 300 queries/s, independent of fans |
 
-The free allowance runs 2 machines, which is what the 10,000-fan benchmark used. 1 lakh at once needs about 20 small machines: roughly $40 a month if they run all the time. Pre-scaled for match days only (an hour before, back down after), as Hotstar describes doing, it costs a few dollars. Either way it's a scale command, not a code change. Beyond that, the next steps are:
+The live link runs 1 machine on the free trial (it wakes on the first request if the platform stops it); the 10,000-fan benchmark and the multi-instance test used 2. 1 lakh at once needs about 20 small machines: roughly $40 a month if they run all the time. Pre-scaled for match days only (an hour before, back down after), as Hotstar describes doing, it costs a few dollars. Either way it's a scale command, not a code change. Beyond that, the next steps are:
 - a CDN in front, which takes the shell and assets off the machines entirely;
 - snapshots shared through Redis, so 20 machines build once, not 20 times;
 - chat sharded into rooms (section 8).

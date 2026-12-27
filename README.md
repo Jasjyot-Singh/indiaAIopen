@@ -246,7 +246,7 @@ every fan signed up and logged in (shed attempts retried after Retry-After)
 live ball p99 264 ms · 0 missed of 245,625
 ```
 
-Live, from India against the deployed app (2 Fly machines in Singapore, Upstash Redis in Mumbai, Neon Postgres):
+Live, from India against the deployed app (Fly in Singapore, Upstash Redis in Mumbai, Neon Postgres; measured on 2 machines, the live link now runs 1):
 
 ```
 load test: 50 clients -> https://krikbuzz-live-js.fly.dev | 30 s | 10 clients dropped for 5 s and reconnected with ?since=
@@ -276,7 +276,7 @@ one leader throughout · both report degraded during the outage and recover when
 
 | Piece | Where | Why |
 |---|---|---|
-| PWA + API + WebSocket hub + simulator | Fly.io, 2 × shared-cpu 256 MB, region `sin`, one Docker image | Always-on processes (the match never stops), persistent WebSockets, 2 instances for G1, one origin for the PWA |
+| PWA + API + WebSocket hub + simulator | Fly.io, shared-cpu 256 MB, region `sin`, one Docker image (1 machine live; `fly scale count 2` for G1, proven by tests) | Always-on processes, persistent WebSockets, wakes on the next request if stopped, one origin for the PWA |
 | Pub/sub, leader lock, rate limits, presence | Upstash Redis (Mumbai, TLS) | Shared state across instances |
 | Database | Neon Postgres | Users, balls, predictions, chat, summaries, push subscriptions |
 | LLM | Groq (`gpt-oss-20b`; `gpt-oss-safeguard-20b` for moderation) | Separate models mean separate rate limits; per-purpose caps; templates and rules when the free quota is used up |
