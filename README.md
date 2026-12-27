@@ -1,6 +1,61 @@
 # Krikbuzz Live
 
-A real-time cricket match centre with AI:
+**A real-time cricket match centre with AI, built to stay up when the whole stadium reloads at once.**
+
+[![CI](https://github.com/Jasjyot-Singh/indiaAIopen/actions/workflows/ci.yml/badge.svg)](https://github.com/Jasjyot-Singh/indiaAIopen/actions/workflows/ci.yml)
+&nbsp;**Live app:** https://krikbuzz-live-js.fly.dev &nbsp;·&nbsp; [Architecture](ARCHITECTURE.md) &nbsp;·&nbsp; [Product](PRODUCT.md) &nbsp;·&nbsp; [Stats](STATS.md)
+
+![Krikbuzz Live on desktop: the hero stage, live scoreboard, ball-by-ball commentary and the side panel](docs/screenshots/desktop-home.webp)
+
+The always-live match replays **India v Pakistan, T20 World Cup 2022 (MCG)** ball by ball from real data, through the same pipeline a live feed would use.
+
+## Why it stands out
+
+- **Realtime that never loses a ball.** Every ball has a sequence number. A fan who drops off (a tunnel, a reload, a deploy) reconnects with `?since=` and gets exactly the balls they missed, in order, with no duplicates. Verified for 10,000 fans reloading at once: 0 of 230,000 balls missed.
+- **AI that shows its receipts.** *Ask the match* answers questions, and every answer lists the facts it used. Numbers are checked against the stored deliveries before anything is shown, and the AI is never used for the scoreboard maths.
+- **While You Were Away.** Come back after a few overs and a compact card tells you what you missed: the headline, runs, wickets and the big moments.
+- **Built for a stadium crowd.** A five-layer load architecture (edge, versioned snapshots, overload control, a lean WebSocket hub, a disciplined client) takes **1,000 to 10,000 fans opening and reloading at the same instant** on two free-tier machines, with zero failed requests. [Results below](#built-for-a-stadium-load-tested-from-1000-to-10000-fans); [design and sources](ARCHITECTURE.md#5-built-for-a-stadium-the-load-architecture).
+
+## Screenshots
+
+| Live | Scorecard | Match stats |
+|---|---|---|
+| ![Live scoreboard and ball-by-ball commentary on a phone](docs/screenshots/mobile-live.webp) | ![Batting and bowling scorecard](docs/screenshots/mobile-scorecard.webp) | ![Worm, Manhattan and phase charts](docs/screenshots/mobile-stats.webp) |
+| **Ask the match (with receipts)** | **While you were away** | **Player profile** |
+| ![An AI answer listing the facts it used](docs/screenshots/mobile-ask.webp) | ![Catch-up card with stat chips and major moments](docs/screenshots/mobile-catchup.webp) | ![Virat Kohli's profile: this match, vs Pakistan, career](docs/screenshots/mobile-profile.webp) |
+| **Highlights with animated replays** | **Head-to-head (18 meetings)** | **Predict the next over** |
+| ![Highlights reel with an animated replay](docs/screenshots/mobile-highlights.webp) | ![India v Pakistan head-to-head record](docs/screenshots/mobile-h2h.webp) | ![Per-over prediction buckets](docs/screenshots/mobile-predict.webp) |
+
+![Discord-style chat: channels, lobbies, typing indicators and video calls](docs/screenshots/desktop-chat.webp)
+
+## Built for a stadium: load tested from 1,000 to 10,000 fans
+
+When a wicket falls, everyone opens the app or reloads it in the same second. The benchmark reproduces exactly that, on hardware the size of the live deployment:
+
+- **Hardware:** the production Docker image, as 2 containers capped at **1 CPU and 256 MB each** (the Fly machines' size), with Redis pub/sub and Postgres.
+- **Each virtual fan** does what the app does: loads the page, fetches the match, chat and leaderboard, and opens the live WebSocket.
+- **Two reload waves:** every fan drops and reloads at the same instant, twice, reconnecting with `?since=`.
+- **Checks:** every fan's ball stream for gaps, duplicates and order; every request's status and latency.
+
+| Fans | Page opens | Requests + sockets | Failed | Match data p50 / p99 | Socket ready p99 | Live ball p99 | Missed / dup / out of order | Postgres txns | Peak RAM / machine | Result |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **1,000** | 3,000 | 15,000 | **0** | 662 ms / 1.0 s | 1.2 s | 55 ms (100% < 1 s) | **0 / 0 / 0** of 23,000 | 161 | 62 MB | ✅ PASS |
+| **2,000** | 6,000 | 30,000 | **0** | 812 ms / 1.4 s | 1.9 s | 58 ms (100% < 1 s) | **0 / 0 / 0** of 30,000 | 134 | 62 MB | ✅ PASS |
+| **5,000** | 15,000 | 75,000 | **0** | 1.5 s / 2.6 s | 3.5 s | 74 ms (100% < 1 s) | **0 / 0 / 0** of 110,000 | 235 | 68 MB | ✅ PASS |
+| **10,000** | 30,000 | 150,000 | **0** | 3.0 s / 7.1 s | 10.7 s | 195 ms (100% < 1 s) | **0 / 0 / 0** of 230,000 | 307 | 96 MB | ✅ PASS |
+
+Against the previous version of the server on the same harness, 10,000 fans **failed**: 9,336 sockets couldn't connect, 1,049 page loads timed out, and Postgres ran 269,458 transactions. Now everything succeeds on **307** transactions. How:
+
+1. **An in-process edge** serves the app shell and the hot match data from memory, before the web framework runs.
+2. **Versioned snapshots:** each response is built once per match event (a ball, a chat message), shared by every fan, compressed once, and answered with `304 Not Modified` when nothing changed.
+3. **Overload control:** when a machine is saturated, AI answers are shed first and writes next, never the score. Shed requests get a `Retry-After` that the app obeys by itself.
+4. **A lean WebSocket hub:** one Redis subscription per machine, replay from memory, a connection cap per machine, and staggered reconnects after deploys.
+5. **A disciplined client:** jittered reconnects, the scorecard computed on the phone, ETag revalidation.
+
+Each idea is traced to its published source in [ARCHITECTURE.md §5](ARCHITECTURE.md#5-built-for-a-stadium-the-load-architecture): Facebook Live, memcache leases, Netflix, Google SRE, WeChat DAGOR, AWS, Hotstar and Discord. Scaling to 1 lakh fans is a scale command (about 20 such machines), not a code change. Reproduce it with `server/scripts/stadium-bench.sh` ([commands](#tests)).
+
+## Features
+
 - a sequenced ball-by-ball feed over WebSockets, with gap-free reconnect replay;
 - per-over predictions with a live leaderboard;
 - moderated fan chat in a Discord-style layout, with live typing indicators, public or invite-only lobbies for friends, and peer-to-peer video calls (up to 6 people);
@@ -9,7 +64,9 @@ A real-time cricket match centre with AI:
 - **While You Were Away**, a catch-up card;
 - AI innings summaries and wicket push alerts;
 - **player profiles** (batting, bowling, wagon wheel, form, a verified AI summary) and a **highlights reel** with animated replays;
-- **built for a stadium crowd:** 10,000 fans opening and reloading at once on two free-tier machines, with zero failed requests and zero missed balls. See [ARCHITECTURE.md §5](ARCHITECTURE.md#5-built-for-a-stadium-the-load-architecture).
+- head-to-head analytics for all 18 India v Pakistan T20Is.
+
+### Match data, photos and credits
 
 It's an installable, offline-capable PWA. The always-live match (`demo`) loops forever, one ball every ≤ 3 s. It has two sources:
 - **Recorded real match (what the live app runs):** India v Pakistan, ICC Men's T20 World Cup 2022, MCG, 23 Oct 2022 (Kohli 82*, India won by 4 wickets). Every real delivery, with real batters, bowlers, fielders and dismissals, is replayed through the same pipeline as live data. Sequencing, WebSocket fan-out, predictions, chat, AI commentary, Ask, summaries, player profiles and highlights all run on it. `SIM_SOURCE=ind-pak-2022`.
@@ -17,9 +74,7 @@ It's an installable, offline-capable PWA. The always-live match (`demo`) loops f
 
 Ball-by-ball data: [Cricsheet](https://cricsheet.org) (match 1298150, ODC-By 1.0). Player and stadium photos: Wikimedia Commons, freely licensed; authors and licences are listed in [web/public/img/CREDITS.md](web/public/img/CREDITS.md) and shown in the app. Four players have no free photo and get an illustrated avatar. The opening clips are moments from the ICC's official video of this match, embedded from its YouTube channel (not copied); ball replays are animated from the ball data. Type: Barlow and Barlow Condensed (SIL Open Font License, self-hosted; licence in [web/public/fonts/OFL.txt](web/public/fonts/OFL.txt)).
 
-**Live app:** https://krikbuzz-live-js.fly.dev. One origin serves the PWA, the REST API (`/api/...`) and the WebSocket (`wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`).
-
-Design, data model and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md). The product idea, users and every feature are described in [PRODUCT.md](PRODUCT.md).
+One origin serves the PWA, the REST API (`/api/...`) and the WebSocket (`wss://krikbuzz-live-js.fly.dev/ws?matchId=demo`).
 
 ## Quick start (local)
 
@@ -53,7 +108,7 @@ curl localhost:8080/api/health/details   # one of them reports "leader": true
 docker compose exec postgres psql -U krikbuzz -c "CREATE DATABASE krikbuzz_test"   # once, from the repo root
 cd server
 npm test                                               # unit + integration + contract tests
-REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (244 total)
+REDIS_TEST_URL=redis://localhost:6380/1 npm test       # + two-instance Redis tests (247 total)
 npm run load-test -- --url http://localhost:8080 --clients 50 --duration 30 --reconnect 10
 npm run storm -- --url http://localhost:8080 --fans 2000 --waves 2 --workers 8   # stadium storm: open + reload waves
 ```
@@ -170,6 +225,8 @@ WebSocket message types:
 
 ## Measured results
 
+The full 1,000 / 2,000 / 5,000 / 10,000 fan table is [at the top](#built-for-a-stadium-load-tested-from-1000-to-10000-fans). The 10,000-fan run in detail, against the code before the load architecture:
+
 **Stadium benchmark** (`server/scripts/stadium-bench.sh`): the production image at production size (2 × 1 CPU, 256 MB, like the Fly machines), Redis pub/sub, a fresh Postgres, and the load generator in its own container. "Before" is the previously deployed code on the same harness.
 
 ```
@@ -243,6 +300,7 @@ fly deploy          # from the repo root (Dockerfile builds web + server)
   - **Commentary context:** live output called the first innings "the chase" and credited catches to the bowler. The facts now state the innings phase and that the fielder is unknown.
   - **Ask verifier:** it initially rejected grounded answers that said "SIX" or "FOUR", because only digits were counted. Facts now record number words too.
   - **Catch-up headline:** a numerically valid AI headline merged two different games into one story. The prompt now keeps events in order (the verifier checks numbers, not chronology).
+  - **Catch-up headline, numbers in the wrong role:** two README screenshots caught headlines that passed the number check but were wrong: "now 32/4 chasing 128" (128 was the runs still needed; the target was 160), and "Pakistan surge to 107/5 ... still chasing target" while Pakistan were batting first. The recap now gives the model the chase with labels (`target`, `runsStillNeeded`), and a role check (`rolesOk`) rejects "chasing/target N" that is not the target, "need N" that is not the runs needed, and any chase talk in a first innings, falling back to the template headline. Unit tests cover all three.
   - **Redis outage (chaos test):** with real Redis stopped mid-match, the first version kept both instances up but one fan per instance missed a ball published during the resubscribe, and the follower lagged ~7 s. Added a seq gap fill from Postgres in the hub and 1 s polling while degraded: re-run gave 0 gaps, 0 duplicates.
   - **Migration race:** booting two instances at once crashed one (`duplicate key … pg_type_typname_nsp_index`, concurrent `CREATE TABLE`). Migrations now run in one transaction under a Postgres advisory lock, with a test that runs three at once.
   - **Replay direction:** the simulator doesn't record where a shot went, and a random direction would contradict commentary like "through the covers". Directions are now read from the commentary when it names a position and derived from `seq` otherwise, so they're stable on every machine. A unit test caught a 359.6° angle rounding to 360°.

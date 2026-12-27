@@ -103,19 +103,44 @@ export function buildCatchup(since: number, balls: BallMessage[], truncated: boo
   };
 }
 
+/**
+ * A number can be in the recap and still be used in the wrong role (seen live: "need 128" retold as
+ * "chasing 128" when the target was 160). Phrases that name the target must use the target, and
+ * "need N" must be the runs still needed (or the target, as said at the innings break).
+ */
+export function rolesOk(line: string, now: ScoreSnapshot | null): boolean {
+  const target = now?.target ?? null;
+  // No chase on (first innings, or the target not known): a line about chasing or needing runs is
+  // invented (seen live: "Pakistan surge to 107/5 ... still chasing target" while batting first).
+  if ((now?.innings !== 2 || target === null) && /\b(?:chas\w*|target\w*|needs?|needing|requir\w*)\b/i.test(line)) return false;
+  for (const m of line.matchAll(/\b(?:chasing|chase of|target(?: of)?|set)\s+(\d+)/gi)) {
+    if (target === null || Number(m[1]) !== target) return false;
+  }
+  for (const m of line.matchAll(/\bneed(?:s|ing)?\s+(?:another\s+)?(\d+)/gi)) {
+    const v = Number(m[1]);
+    if (v !== now?.runsNeeded && v !== target) return false;
+  }
+  return true;
+}
+
 const SYSTEM = `Write ONE punchy headline (max 14 words) telling a cricket fan what they missed, from the RECAP JSON only.
 The bullets are in chronological order and may span an innings break or a new game: never merge events from different
 innings or games into one storyline, and prefer the most recent state. A team batting first can only win "by runs";
-copy any result exactly as written. Every number must appear in the RECAP, as digits. No invented details. Return only the headline.`;
+copy any result exactly as written. If RECAP.chase is present, "chasing N" or "target N" must use chase.target and
+"need N" must use chase.runsStillNeeded. With no RECAP.chase, nobody is chasing: never say chasing, target or need. Every number must appear in the RECAP, as digits. No invented details.
+Return only the headline.`;
 
 export async function withAiHeadline(c: Omit<Catchup, 'source'>, llm: Llm): Promise<Catchup> {
   if (!llm.enabled || c.ballsMissed < 12) return { ...c, source: 'template' };
-  const recap = { bullets: c.bullets, moments: c.moments.map((m) => m.text), stats: c.stats };
+  const n = c.scoreNow;
+  // The chase spelled out with labels, so "need 128" can't be retold as "chasing 128".
+  const chase = n && n.innings === 2 && n.target !== null && !n.matchComplete ? { battingTeam: n.battingTeam, target: n.target, runsStillNeeded: n.runsNeeded, ballsLeft: n.ballsRemaining } : null;
+  const recap = { bullets: c.bullets, moments: c.moments.map((m) => m.text), stats: c.stats, ...(chase ? { chase } : {}) };
   try {
     const raw = await llm.complete({ purpose: 'summary', system: SYSTEM, user: JSON.stringify(recap), temperature: 0.7, maxTokens: 40, timeoutMs: 2500 });
     const line = raw.split('\n').map((l) => l.trim()).find(Boolean)?.replace(/^["'“”]+|["'“”]+$/g, '').slice(0, 120) ?? '';
     const allowed = new Set(digitsIn(JSON.stringify(recap)));
-    if (line.length >= 10 && numbersIn(line).every((n) => allowed.has(n))) return { ...c, headline: line, source: 'ai' };
+    if (line.length >= 10 && numbersIn(line).every((x) => allowed.has(x)) && rolesOk(line, n)) return { ...c, headline: line, source: 'ai' };
   } catch {
     /* template headline */
   }

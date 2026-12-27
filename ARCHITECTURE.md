@@ -219,6 +219,17 @@ Each virtual fan does what the app does on open: it fetches the shell, then the 
 | App shell p99 | 9.9 s | 4.8 s | **2.0 s** |
 | Postgres transactions | | 178 | **134** |
 
+**From 1,000 to 10,000 fans**, same harness, 2 reload waves each (each fan opens the page 3 times):
+
+| Fans | Failed of all requests + sockets | Match snapshot p50 / p99 | Socket ready p99 | Live ball p99 | Missed / dup / out of order | Postgres txns | Peak RAM / machine |
+|---|---|---|---|---|---|---|---|
+| 1,000 | **0** of 15,000 | 662 ms / 1.0 s | 1.2 s | 55 ms | 0 / 0 / 0 of 23,000 | 161 | 62 MB |
+| 2,000 | **0** of 30,000 | 812 ms / 1.4 s | 1.9 s | 58 ms | 0 / 0 / 0 of 30,000 | 134 | 62 MB |
+| 5,000 | **0** of 75,000 | 1.5 s / 2.6 s | 3.5 s | 74 ms | 0 / 0 / 0 of 110,000 | 235 | 68 MB |
+| 10,000 | **0** of 150,000 | 3.0 s / 7.1 s | 10.7 s | 195 ms | 0 / 0 / 0 of 230,000 | 307 | 96 MB |
+
+Postgres work stays flat (134 to 307 transactions) while the crowd grows 10×, because it follows match events, not fans. Latency grows with fans only because two 1-CPU machines have to write every byte; adding machines brings it back down.
+
 **Login storm:** 5,000 fans watched while 1,000 new fans signed up at once and then all logged in at once.
 - **Auth:** 100% of signups and logins succeeded. Shed attempts were retried after Retry-After, as the app does. Each fan was in after 20 s at the median and 48 s at worst.
 - **Live feed:** p99 264 ms, 100% under 1 s, 0 of 245,625 balls missed.
@@ -335,7 +346,7 @@ Section 5 has the measured design and the capacity plan. In short, in order of w
 
 | Test | Result |
 |---|---|
-| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players, scale) | 244 passing (239 without the Redis tests) |
+| Automated tests (unit, integration, contract, Redis 2-instance, dead-Redis resilience, players, scale) | 247 passing (243 without the Redis tests) |
 | Chaos: real Redis stopped for 15 s under 2 instances | 0 gaps, 0 duplicates on both; one leader throughout; max latency 3.0 s at the moment of failure |
 | Local load: 200 clients across 2 instances, 20 reconnects | p99 10 ms, 0 missed |
 | **Stadium benchmark**, production image, 2 × (1 CPU, 256 MB): 10,000 fans, 2 reload waves | PASS: 0 failed of 30,000 page and socket opens, 0 missed of 230,000 balls, live p99 195 ms, 307 Postgres transactions (baseline: FAIL, 9,336 failed sockets, 269,458 transactions) |

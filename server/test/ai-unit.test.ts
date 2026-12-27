@@ -5,6 +5,7 @@ import type { BallMessage } from '../src/matches/repo.js';
 import { FakeLlm, disabledLlm } from './helpers.js';
 import { MemoryStore } from '../src/infra/store.js';
 import { HttpLlm } from '../src/ai/llm.js';
+import { rolesOk, withAiHeadline } from '../src/live/catchup.js';
 
 describe('local moderation', () => {
   const blocked = ['you are a fuuuuuck', 'F U C K this', 'f.u.c.k off', 'sh1t player', 'chutiya umpire', 'CH00TIYA', 'm@darch0d', 'bhosdike', 'b!tch', 'kys loser', 'go back to pakistan'];
@@ -187,5 +188,35 @@ describe('cleanText: model output never shows broken characters', () => {
     expect(cleanText('need\u00e2\u20ac\u00af99 off\u202f52 balls')).toBe('need 99 off 52 balls');
     expect(cleanText('\u00e2\u20ac\u0153Kohli\u00e2\u20ac\u009d it\u00e2\u20ac\u2122s on')).toBe('"Kohli" it\'s on');
     expect(cleanText('Rauf \u2014 3/21')).toBe('Rauf \u2014 3/21');
+  });
+});
+
+describe('catch-up headline: numbers must keep their role', () => {
+  const now = { innings: 2, battingTeam: 'India', target: 160, runsNeeded: 128, ballsRemaining: 80, matchComplete: false } as never;
+  const draft = {
+    since: 10, toSeq: 41, ballsMissed: 31, truncated: false, minutesAway: 1, headline: '4 wickets while you were away',
+    bullets: ['India added 25/4 in 5.1 overs.', 'Now: India 32/4 (6.4 ov), need 128 from 80 balls.'], moments: [],
+    stats: { runs: 25, wickets: 4, fours: 2, sixes: 0 }, scoreThen: null, scoreNow: now,
+  };
+
+  it('rejects "chasing 128" when 128 is the runs needed (seen live; target was 160)', async () => {
+    expect(rolesOk('India added 25/4 in 5.1 overs, now 32/4 chasing 128.', now)).toBe(false);
+    const out = await withAiHeadline(draft, new FakeLlm(() => 'India added 25/4 in 5.1 overs, now 32/4 chasing 128.'));
+    expect(out.source).toBe('template');
+    expect(out.headline).toBe('4 wickets while you were away');
+  });
+
+  it('keeps a headline that uses each number in its role, and tells the model the target', async () => {
+    const llm = new FakeLlm(() => 'Four down: India 32/4, need 128 chasing 160');
+    const out = await withAiHeadline(draft, llm);
+    expect(out.source).toBe('ai');
+    expect(JSON.parse(llm.calls[0].user).chase).toEqual({ battingTeam: 'India', target: 160, runsStillNeeded: 128, ballsLeft: 80 });
+  });
+
+  it('rejects chase talk while the side is batting first (seen live: "still chasing target" at 107/5, 1st innings)', () => {
+    const first = { innings: 1, battingTeam: 'Pakistan', target: null, runsNeeded: null, ballsRemaining: null, matchComplete: false } as never;
+    expect(rolesOk('Pakistan surge to 107/5 after 46/3 blitz, still chasing target.', first)).toBe(false);
+    expect(rolesOk('Pakistan need a big finish at 107/5', first)).toBe(false);
+    expect(rolesOk('Pakistan surge to 107/5 after a 46-run blitz', first)).toBe(true);
   });
 });
