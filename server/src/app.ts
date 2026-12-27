@@ -58,7 +58,8 @@ export function security(config: Config) {
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:'],
-        connectSrc: ["'self'", 'ws:', 'wss:'],
+        // Production: same origin only ('self' covers wss:// to this host). Dev allows the Vite port.
+        connectSrc: config.NODE_ENV === 'production' ? ["'self'"] : ["'self'", 'ws:', 'wss:'],
         // the opening clip is the ICC's official video, embedded from its YouTube channel
         frameSrc: ['https://www.youtube-nocookie.com'],
         workerSrc: ["'self'"],

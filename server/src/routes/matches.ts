@@ -15,6 +15,7 @@ import type { Llm } from '../ai/llm.js';
 import { findPlayer, type HighlightType } from '../players/stats.js';
 import { matchSource } from '../sim/source.js';
 import { squads } from '../sim/teams.js';
+import { isPushServiceUrl } from '../push/service.js';
 
 const MAX_BALLS_PAGE = 5000;
 
@@ -25,24 +26,25 @@ const ballsQuery = z.object({
 const predictionBody = z.object({
   innings: z.coerce.number().int().min(1).max(2),
   over: z.coerce.number().int().min(1),
-  bucket: z.enum(BUCKETS, { errorMap: () => ({ message: `bucket must be one of ${BUCKETS.join(', ')}` }) }),
+  bucket: z.enum(BUCKETS, { error: `bucket must be one of ${BUCKETS.join(', ')}` }),
 });
-const chatBody = z.object({ text: z.string({ required_error: 'text is required' }).max(CHAT_MAX_LEN * 4) });
+const chatBody = z.object({ text: z.string({ error: (i) => (i.input === undefined ? 'text is required' : 'text must be a string') }).max(CHAT_MAX_LEN * 4) });
 const chatQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   before: z.coerce.number().int().positive().optional(),
 });
 const askBody = z.object({
   question: z
-    .string({ required_error: 'question is required', invalid_type_error: 'question must be a string' })
+    .string({ error: (i) => (i.input === undefined ? 'question is required' : 'question must be a string') })
     .transform((v) => v.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim())
     .pipe(z.string().min(1, 'question is required').max(ASK_MAX_LEN, `question must be at most ${ASK_MAX_LEN} characters`)),
 });
-const catchupQuery = z.object({ since: z.coerce.number({ invalid_type_error: 'since must be an integer' }).int('since must be an integer').min(0, 'since must be >= 0') });
+const catchupQuery = z.object({ since: z.coerce.number({ error: 'since must be an integer' }).int('since must be an integer').min(0, 'since must be >= 0') });
 const summariesQuery = z.object({ cycle: z.coerce.number().int().min(1).optional() });
+// Only real browser push services (push/service.ts): the server must never be pointed at another address.
 const pushBody = z.object({
   subscription: z.object({
-    endpoint: z.string().url().max(1000).refine((u) => u.startsWith('https://'), 'endpoint must be https'),
+    endpoint: z.string().max(1000).refine(isPushServiceUrl, 'endpoint must be an https URL of a browser push service'),
     keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }),
   }),
 });

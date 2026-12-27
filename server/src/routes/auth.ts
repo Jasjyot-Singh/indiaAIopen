@@ -55,7 +55,9 @@ export function authRoutes({ db, store, config, auth, overload, hashing }: Deps)
 
   r.post('/login', overload.guard('deferrable'), async (req, res) => {
     const body = parse(loginSchema, req.body);
-    // Brute-force guard per (IP, account).
+    // Brute-force guards: per (IP, account), and per IP across accounts (password spraying).
+    const ipRl = await store.hitRateLimit(`rl:login-ip:${req.ip}`, 100, 60_000);
+    if (!ipRl.allowed) throw new HttpError(429, 'rate_limited', 'Too many login attempts, try again shortly', { retryAfterMs: ipRl.retryAfterMs });
     const rl = await store.hitRateLimit(`rl:login:${req.ip}:${body.email}`, 10, 60_000);
     if (!rl.allowed) throw new HttpError(429, 'rate_limited', 'Too many login attempts, try again shortly', { retryAfterMs: rl.retryAfterMs });
 

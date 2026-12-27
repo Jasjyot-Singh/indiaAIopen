@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { localModeration, moderate, normalise } from '../src/chat/moderation.js';
 import { cleanLine, extractNumbers, generateCommentary, isGrounded, templateLine } from '../src/ai/commentary.js';
+import { redactError } from '../src/ai/llm.js';
 import type { BallMessage } from '../src/matches/repo.js';
 import { FakeLlm, disabledLlm } from './helpers.js';
 import { MemoryStore } from '../src/infra/store.js';
@@ -218,5 +219,16 @@ describe('catch-up headline: numbers must keep their role', () => {
     expect(rolesOk('Pakistan surge to 107/5 after 46/3 blitz, still chasing target.', first)).toBe(false);
     expect(rolesOk('Pakistan need a big finish at 107/5', first)).toBe(false);
     expect(rolesOk('Pakistan surge to 107/5 after a 46-run blitz', first)).toBe(true);
+  });
+});
+
+describe('LLM errors shown on the public health page are redacted', () => {
+  it('keeps the kind of failure, drops org ids, keys, emails and URLs', () => {
+    const raw = 'groq: 429 Rate limit reached for model `openai/gpt-oss-20b` in organization `org_01abcDEF23` service tier on_demand; token key-abcdefghijk1234 owner me@example.com see https://console.groq.com/settings/billing';
+    const out = redactError(raw)!;
+    expect(out).toContain('429 Rate limit reached');
+    expect(out).not.toMatch(/org_01abc|key-abc|me@example\.com|console\.groq\.com/);
+    expect(out.length).toBeLessThanOrEqual(160);
+    expect(redactError(null)).toBeNull();
   });
 });

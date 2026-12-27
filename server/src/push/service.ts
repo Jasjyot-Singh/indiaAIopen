@@ -9,6 +9,18 @@ export interface PushSubscriptionJson {
 
 export type PushSender = (sub: PushSubscriptionJson, payload: string) => Promise<void>;
 
+// The server POSTs to a subscription's endpoint on every wicket, so only real browser push services are
+// accepted: anything else would let a caller point our server at an arbitrary (e.g. internal) address.
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^(?:[a-z0-9-]+\.)*push\.apple\.com$/, /^(?:[a-z0-9-]+\.)*notify\.windows\.com$/];
+export function isPushServiceUrl(u: string): boolean {
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:' && !url.port && !url.username && !url.password && PUSH_HOSTS.some((h) => h.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
 const MAX_SUBSCRIBERS_PER_SEND = 5000;
 const SEND_CONCURRENCY = 20;
 
@@ -71,6 +83,11 @@ export class PushService {
     const worker = async () => {
       while (i < rows.length) {
         const r = rows[i++];
+        // Checked again at send time, so a row stored before the allowlist existed is never contacted.
+        if (!isPushServiceUrl(r.endpoint)) {
+          await this.unsubscribe(r.endpoint).catch(() => {});
+          continue;
+        }
         try {
           await this.send({ endpoint: r.endpoint, keys: { p256dh: r.p256dh, auth: r.auth } }, payload);
           this.sent++;

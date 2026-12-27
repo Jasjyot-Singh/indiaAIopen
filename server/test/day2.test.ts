@@ -176,7 +176,7 @@ describe('G2: AI innings summary with 3 highlights', () => {
 });
 
 describe('Bonus: wicket push notifications', () => {
-  const sub = (n: number): PushSubscriptionJson => ({ endpoint: `https://push.example.com/send/${n}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
+  const sub = (n: number): PushSubscriptionJson => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
 
   it('reports itself disabled without VAPID keys, and refuses subscriptions with 503', async () => {
     const t = await startTestServer();
@@ -201,11 +201,15 @@ describe('Bonus: wicket push notifications', () => {
       expect((await t.http.post('/api/matches/demo/push/subscribe').send({ subscription: sub(2) })).status).toBe(201);
       // Re-subscribing the same endpoint is idempotent.
       expect((await t.http.post('/api/matches/demo/push/subscribe').send({ subscription: sub(2) })).status).toBe(201);
-      await t.http.post('/api/matches/demo/push/subscribe').send({ subscription: { ...sub(3), endpoint: 'https://push.example.com/gone' } });
+      await t.http.post('/api/matches/demo/push/subscribe').send({ subscription: { ...sub(3), endpoint: 'https://fcm.googleapis.com/fcm/send/gone' } });
 
-      for (const bad of [{}, { subscription: { endpoint: 'http://insecure.example.com', keys: sub(1).keys } }, { subscription: { endpoint: 'https://x.example.com', keys: {} } }]) {
+      for (const bad of [{}, { subscription: { endpoint: 'http://insecure.example.com', keys: sub(1).keys } }, { subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/x', keys: {} } },
+        // only real push services: never an internal or arbitrary address (SSRF)
+        ...['https://10.0.0.1/x', 'https://localhost/x', 'https://169.254.169.254/latest', 'https://fcm.googleapis.com.evil.dev/x', 'https://fcm.googleapis.com:8443/x', 'https://u:p@fcm.googleapis.com/x', 'https://push.example.com/x'].map((endpoint) => ({ subscription: { endpoint, keys: sub(1).keys } }))]) {
         expect((await t.http.post('/api/matches/demo/push/subscribe').send(bad)).status).toBe(400);
       }
+      // A row stored before the allowlist existed is checked again at send time: never contacted, then deleted.
+      await t.db.query(`INSERT INTO push_subscriptions (endpoint, match_id, p256dh, auth) VALUES ('https://10.0.0.1/old', 'demo', $1, $2)`, [sub(1).keys.p256dh, sub(1).keys.auth]);
 
       let wicket;
       for (let i = 0; i < 200 && !wicket; i++) {

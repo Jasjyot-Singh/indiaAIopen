@@ -27,6 +27,17 @@ export interface Llm {
 
 export class LlmUnavailable extends Error {}
 
+/** Provider error text can carry account ids (Groq 429s name the organization), keys or emails. */
+export function redactError(msg: string | null): string | null {
+  if (!msg) return msg;
+  return msg
+    .replace(/\borg_[A-Za-z0-9]+/g, 'org_***')
+    .replace(/\b(?:gsk|sk|pk|rk|key)[-_][A-Za-z0-9_-]{6,}/gi, '***')
+    .replace(/[^\s@]+@[^\s@]+\.[a-z]{2,}/gi, '***')
+    .replace(/https?:\/\/\S+/g, '<url>')
+    .slice(0, 160);
+}
+
 const isReasoningModel = (model: string) => /gpt-oss|qwen3|deepseek-r1/i.test(model);
 
 interface Provider {
@@ -56,7 +67,8 @@ export class HttpLlm implements Llm {
   private cooldownUntil = new Map<string, number>(); // provider:model -> epoch ms
 
   stats() {
-    return { ...this.s, providers: this.providers.map((p) => `${p.name}:${p.model}${p.moderationModel ? ` (moderation: ${p.moderationModel})` : ''}`) };
+    // Shown on the public /api/health/details: keep the kind of failure, never provider account details.
+    return { ...this.s, lastError: redactError(this.s.lastError), providers: this.providers.map((p) => `${p.name}:${p.model}${p.moderationModel ? ` (moderation: ${p.moderationModel})` : ''}`) };
   }
 
   constructor(

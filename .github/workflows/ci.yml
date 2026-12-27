@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: CI only reads the code (no secrets are used either).
+permissions:
+  contents: read
+
 jobs:
   server:
     runs-on: ubuntu-latest

@@ -15,7 +15,7 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD: z.string().min(8).optional(),
-  SIM_AUTOSTART: bool.default('true'),
+  SIM_AUTOSTART: bool.prefault('true'),
   // The brief requires at least one ball every 3 s.
   SIM_INTERVAL_MS: z.coerce.number().int().min(200).max(3000).default(2500),
   SIM_OVERS: z.coerce.number().int().min(1).max(20).default(5),

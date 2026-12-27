@@ -3,7 +3,7 @@
 **A real-time cricket match centre with AI, built to stay up when the whole stadium reloads at once.**
 
 [![CI](https://github.com/Jasjyot-Singh/indiaAIopen/actions/workflows/ci.yml/badge.svg)](https://github.com/Jasjyot-Singh/indiaAIopen/actions/workflows/ci.yml)
-&nbsp;**Live app:** https://krikbuzz-live-js.fly.dev &nbsp;·&nbsp; [Architecture](ARCHITECTURE.md) &nbsp;·&nbsp; [Product](PRODUCT.md) &nbsp;·&nbsp; [Stats](STATS.md)
+&nbsp;**Live app:** https://krikbuzz-live-js.fly.dev &nbsp;·&nbsp; [Architecture](ARCHITECTURE.md) &nbsp;·&nbsp; [Product](PRODUCT.md) &nbsp;·&nbsp; [Stats](STATS.md) &nbsp;·&nbsp; [Security](SECURITY.md)
 
 ![Krikbuzz Live on desktop: the hero stage, live scoreboard, ball-by-ball commentary and the side panel](docs/screenshots/desktop-home.webp)
 

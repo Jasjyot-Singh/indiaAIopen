@@ -7,11 +7,11 @@ import { CHAT_MAX_LEN } from '../chat/service.js';
 import { ROOM_NAME_MAX } from '../chat/rooms.js';
 
 const createBody = z.object({
-  name: z.string({ required_error: 'name is required' }).max(ROOM_NAME_MAX * 4),
-  visibility: z.enum(['public', 'invite'], { errorMap: () => ({ message: "visibility must be 'public' or 'invite'" }) }),
+  name: z.string({ error: (i) => (i.input === undefined ? 'name is required' : 'name must be a string') }).max(ROOM_NAME_MAX * 4),
+  visibility: z.enum(['public', 'invite'], { error: "visibility must be 'public' or 'invite'" }),
 });
-const joinBody = z.object({ code: z.string({ required_error: 'code is required' }).max(40) });
-const textBody = z.object({ text: z.string({ required_error: 'text is required' }).max(CHAT_MAX_LEN * 4) });
+const joinBody = z.object({ code: z.string({ error: (i) => (i.input === undefined ? 'code is required' : 'code must be a string') }).max(40) });
+const textBody = z.object({ text: z.string({ error: (i) => (i.input === undefined ? 'text is required' : 'text must be a string') }).max(CHAT_MAX_LEN * 4) });
 const historyQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   before: z.coerce.number().int().min(1).optional(),
