@@ -1,0 +1,47 @@
+# Render Blueprint: the whole app (PWA + API + WebSocket hub + simulator) as one free web service,
+# built from the repo's Dockerfile. Postgres is external (Supabase/Neon) via DATABASE_URL.
+# One instance needs no Redis: pub/sub, rate limits and the simulator lock run in-process.
+# Free instances sleep after 15 min without traffic: an uptime monitor pinging /api/health every
+# 5 min keeps the always-live demo match running.
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SIM_SOURCE
+        value: ind-pak-2022
+      - key: SIM_AUTOSTART
+        value: "true"
+      - key: SIM_INTERVAL_MS
+        value: "2500"
+      - key: SIM_OVERS
+        value: "5"
+      # Groq free tier: Ask and summaries share ~280 calls a day; commentary comes from the
+      # pre-generated, verified lines for the recorded match (no per-ball LLM calls).
+      - key: LLM_RPM
+        value: "20"
+      - key: LLM_DAILY_CAP
+        value: "280"
+      - key: LLM_COMMENTARY_SHARE
+        value: "0"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@krikbuzz.dev
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false

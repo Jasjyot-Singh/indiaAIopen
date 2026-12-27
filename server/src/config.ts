@@ -57,7 +57,13 @@ export type Config = z.infer<typeof schema> & { INSTANCE_ID: string; corsOrigins
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // An empty line in .env (e.g. ADMIN_PASSWORD= copied from .env.example) means "not set".
-  const parsed = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== '')));
+  const clean: Record<string, string | undefined> = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== ''));
+  // On Render the public URL is known only after the service exists: use it as the app's own origin.
+  if (clean.RENDER_EXTERNAL_URL) {
+    clean.CORS_ORIGIN ??= clean.RENDER_EXTERNAL_URL;
+    clean.VAPID_SUBJECT ??= clean.RENDER_EXTERNAL_URL;
+  }
+  const parsed = schema.safeParse(clean);
   if (!parsed.success) {
     const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('\n  ');
     throw new Error(`Invalid configuration:\n  ${msg}`);

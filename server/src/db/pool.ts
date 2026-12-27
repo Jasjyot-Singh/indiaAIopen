@@ -11,14 +11,17 @@ export function createPool(connectionString: string): Db {
   // inconsistent across versions, so strip them and configure TLS explicitly, with full
   // certificate verification. Local docker Postgres runs without TLS.
   const url = new URL(connectionString);
-  const wantsTls = (url.searchParams.get('sslmode') ?? '') !== 'disable' && !['localhost', '127.0.0.1', 'host.docker.internal'].includes(url.hostname);
+  const sslmode = url.searchParams.get('sslmode') ?? '';
+  const wantsTls = sslmode !== 'disable' && !['localhost', '127.0.0.1', 'host.docker.internal'].includes(url.hostname);
   for (const p of ['sslmode', 'channel_binding', 'uselibpqcompat']) url.searchParams.delete(p);
   const pool = new pg.Pool({
     connectionString: url.toString(),
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    ssl: wantsTls ? { rejectUnauthorized: true } : undefined,
+    // Verified TLS by default. A provider with its own CA (e.g. Supabase) can be trusted via
+    // DATABASE_CA (the PEM it publishes); sslmode=no-verify encrypts without checking the CA.
+    ssl: wantsTls ? { rejectUnauthorized: sslmode !== 'no-verify', ...(process.env.DATABASE_CA ? { ca: process.env.DATABASE_CA.replace(/\\n/g, '\n') } : {}) } : undefined,
   });
   pool.on('error', (err) => console.error('[db] idle client error', err.message));
   return pool;
